@@ -121,6 +121,8 @@ export function jupyterArgs(spec: WorkspaceSpec, ip: string, port: number | stri
     '--MappingKernelManager.cull_idle_timeout=3600',
     '--LabApp.news_url=None',
     '--LabApp.check_for_updates_class=jupyterlab.NeverCheckForUpdate',
+    // Offline: no PyPI-backed extension manager
+    '--LabApp.extension_manager=readonly',
   ];
 }
 

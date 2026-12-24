@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { execFileSync, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -12,11 +12,23 @@ import {
 const isWin = process.platform === 'win32';
 
 function hasCommand(cmd: string) {
+  return resolveCommand(cmd) !== null;
+}
+
+/** Absolute path of an executable (a path is checked, a bare name is looked up on PATH), or null */
+function resolveCommand(cmd: string): string | null {
+  if (path.isAbsolute(cmd) || cmd.includes('/') || cmd.includes('\\')) {
+    if (fs.existsSync(cmd)) return cmd;
+    if (isWin && fs.existsSync(cmd + '.exe')) return cmd + '.exe';
+    return null;
+  }
   try {
-    execFileSync(isWin ? 'where' : 'which', [cmd], { stdio: 'ignore' });
-    return true;
+    const out = execFileSync(isWin ? 'where' : 'which', [cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const found = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    // Without a shell, Windows can only start real executables (not .cmd/.bat shims)
+    return (isWin ? found.find((f) => /\.exe$/i.test(f)) : found[0]) || null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -121,13 +133,18 @@ export class LocalProvider implements ComputeProvider {
   }
 
   async startWorkspace(spec: WorkspaceSpec) {
+    const bin = resolveCommand(config.compute.jupyter);
+    if (!bin) {
+      throw new ServiceUnavailableException(
+        `JupyterLab is not installed on the server: '${config.compute.jupyter}' was not found. ` +
+        'Install jupyterlab (Python 3.12) and set JUPYTER_BIN in backend/.env.');
+    }
     fs.mkdirSync(spec.workspaceDir, { recursive: true });
     const port = await this.freePort();
-    const argv = this.limitArgv([config.compute.jupyter, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `pylab-ws-${spec.workspaceId}`);
-    const logFd = fs.openSync(path.join(spec.workspaceDir, 'jupyter.log'), 'a');
+    const argv = this.limitArgv([bin, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `pylab-ws-${spec.workspaceId}`);
+    const logFd = fs.openSync(path.join(spec.workspaceDir, 'jupyter.log'), 'w');
     const child = spawn(argv[0], argv.slice(1), {
       cwd: spec.projectDir, env: { ...process.env, ...spec.env }, detached: true, stdio: ['ignore', logFd, logFd], windowsHide: true,
-      shell: isWin, // allow jupyter.cmd / jupyter.exe resolution on Windows
     });
     child.on('error', (e) => fs.appendFileSync(path.join(spec.workspaceDir, 'jupyter.log'), `\nspawn error: ${e.message}\n`));
     child.unref();

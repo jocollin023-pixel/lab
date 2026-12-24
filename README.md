@@ -65,16 +65,21 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 # 1. Database
 createdb -E UTF8 -T template0 pylab        # or: CREATE DATABASE pylab ENCODING 'UTF8' TEMPLATE template0;
 
-# 2. Backend
+# 2. Workspace interpreter with JupyterLab (Python 3.12)
+python3.12 -m venv data/python
+data/python/bin/pip install -r offline/requirements-workspace.txt   # Windows: data\python\Scripts\pip
+#   then in backend/.env: PYTHON_BIN=<repo>/data/python/bin/python  JUPYTER_BIN=<repo>/data/python/bin/jupyter
+
+# 3. Backend
 cd backend
 cp .env.example .env                        # set DB_*, JWT_SECRET, PYTHON_BIN, JUPYTER_BIN, HUB_*
 npm ci && npm run build && npm start        # http://127.0.0.1:4000/api/health
 
-# 3. Frontend
+# 4. Frontend
 cd ../frontend
 npm ci && npm run dev                       # http://127.0.0.1:3001 (proxies /api to :4000)
 
-# 4. Single origin (needed for WebSockets: terminal, live logs, JupyterLab)
+# 5. Single origin (needed for WebSockets: terminal, live logs, JupyterLab)
 node scripts/gateway.mjs                    # http://localhost:3000
 ```
 
@@ -176,9 +181,10 @@ The following are tested:
 - the API, with 44 end-to-end checks;
 - WebSocket run streaming;
 - the terminal;
+- JupyterLab through the authenticated proxy, including running code in a kernel over WebSocket;
 - frontend type-checking and the production build.
 
-JupyterLab and py-node-hub are integrated but must be checked in the target environment.
+The py-node-hub integration must be checked against a running hub.
 
 Known limits:
 - Debugging uses JupyterLab's debugger (ipykernel/debugpy) or `pdb` in the terminal. The code editor has
