@@ -12,11 +12,14 @@ import { ago } from '@/lib/format';
 import { PostForm } from '@/components/PostForm';
 
 function Vote({ score, mine, onVote, disabled }: { score: number; mine: number; onVote: (v: number) => void; disabled: boolean }) {
+  const { t } = useApp();
   return (
     <div className="vote">
-      <button className={mine === 1 ? 'on' : ''} disabled={disabled} onClick={() => onVote(mine === 1 ? 0 : 1)}><ChevronUp size={18} /></button>
-      <span className="score">{score}</span>
-      <button className={mine === -1 ? 'on' : ''} disabled={disabled} onClick={() => onVote(mine === -1 ? 0 : -1)}><ChevronDown size={18} /></button>
+      <button className={'up' + (mine === 1 ? ' on' : '')} disabled={disabled} title={t('Upvote')} aria-label={t('Upvote')}
+        onClick={() => onVote(mine === 1 ? 0 : 1)}><ChevronUp size={18} strokeWidth={2.25} /></button>
+      <span className={'score' + (score > 0 ? ' pos' : score < 0 ? ' neg' : '')}>{score}</span>
+      <button className={'down' + (mine === -1 ? ' on' : '')} disabled={disabled} title={t('Downvote')} aria-label={t('Downvote')}
+        onClick={() => onVote(mine === -1 ? 0 : -1)}><ChevronDown size={18} strokeWidth={2.25} /></button>
     </div>
   );
 }

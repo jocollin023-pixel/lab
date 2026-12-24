@@ -633,6 +633,8 @@ export const ru: Record<string, string> = {
   'user': 'пользователь',
   'viewer': 'наблюдатель',
   'votes': 'голосов',
+  'Upvote': 'Полезно',
+  'Downvote': 'Бесполезно',
   'wants to merge': 'хочет слить',
   'workspace': 'рабочая среда',
   'yanked': 'отозван',
