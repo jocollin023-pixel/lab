@@ -64,7 +64,7 @@ export const config = {
     wrapper: env('EXEC_WRAPPER'),
     slurmPartition: env('SLURM_PARTITION'),
     slurmWorkspacePartition: env('SLURM_WORKSPACE_PARTITION'),
-    /** Hours an idle workspace is kept before automatic shutdown */
+    /** Minutes an idle workspace is kept before automatic shutdown */
     idleWorkspaceMinutes: num('WORKSPACE_IDLE_MINUTES', 120),
   },
   hub: {

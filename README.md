@@ -1,0 +1,191 @@
+# PyLab
+
+PyLab is a self-hosted Python development and scientific-computing platform that runs in the browser.
+It provides projects with Git, a code editor, JupyterLab, a terminal, interactive and batch execution on a
+local machine or a Slurm cluster, sharing and forks, pull requests, a private package registry (via
+**py-node-hub**), a forum, notifications, and an administration area.
+
+It works with no internet connection. Every package and asset it uses is bundled or vendored. The UI has
+dark and light themes, and English or Russian; only an administrator can change the language.
+
+```
+browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend  (NestJS, :4000) ─┬─ PostgreSQL
+                        │                                                         ├─ Redis (optional)
+                        └─ everything else ───────────► frontend (Next.js, :3001) ├─ git, python3.12
+                                                                                   ├─ Local provider (cgroups) / Slurm
+                                                                                   └─ py-node-hub (private PyPI/npm)
+```
+
+## Features
+
+| Area | What is there |
+|---|---|
+| Dashboard | Recent projects, running jobs/workspaces, invitations, starred projects, forum activity, quota usage |
+| Projects | Templates (basic / data-science / simulation / empty), public/internal/private visibility, stars, activity feed, import from a Git URL, fork (with full history) |
+| Roles | owner · admin · editor · viewer · guest, with a per-member "can execute" flag. Invitations by user or by link, ownership transfer |
+| Editor | File tree (upload, rename, copy, archive download), CodeMirror editor with save-conflict detection, line comments, file history, notebook preview |
+| Execution | Interactive runs with streamed output and stdin; a terminal (PTY when `node-pty` is installed); batch jobs with CPU/memory/time limits and partition choice, live logs, outputs, cancel, re-run |
+| JupyterLab | One JupyterLab per user per project, served through an authenticated proxy at `/jupyter/<id>/`. Real-time co-editing through `jupyter-collaboration`. Idle shutdown and time limits |
+| Environment | Per-project `.venv`, `requirements.txt` sync, installs from the private registry (pip points to py-node-hub automatically) |
+| Git | Status, staged diff, commit, log, commit view, branches, checkout, merge, remotes, push/pull, restore. Pull requests between branches and from forks, with diff, comments and merge |
+| Compute | `ComputeProvider` abstraction: **Local** (systemd-run cgroup scopes or prlimit) and **Slurm** (sbatch/squeue/sacct/scancel/sinfo). Admins set quotas per user |
+| Registry | Browse and search py-node-hub Python and npm repositories, package pages, install into a project, publish a built wheel with twine |
+| Forum | Categories, tags, Markdown posts and replies with attachments, links to public projects, voting, accepted answers, reputation, search, reports and moderation |
+| Notifications | Live over socket.io: invitations, mentions, job finished/failed, PRs, replies, announcements |
+| Admin | Users (roles, disable, reset password), quotas, usage, system settings (site name, **language**, registration, guest access, announcement), monitoring (compute nodes, running workspaces), storage, audit log with CSV export |
+| Security | httpOnly JWT cookie, bcrypt, RBAC checks on every endpoint, path-traversal protection, rate limits, AES-GCM-encrypted secrets (hub tokens), audit trail, optional `EXEC_WRAPPER` sandbox |
+
+## Repository layout
+
+```
+backend/    NestJS API (TypeORM/PostgreSQL, socket.io, Jupyter proxy, compute providers)
+  assets/job_runner.py   wrapper that runs every batch job and records status/logs
+frontend/   Next.js 14 app router UI (TypeScript, CodeMirror, xterm.js)
+deploy/     nginx and systemd units
+scripts/    gateway.mjs (dev single-origin proxy), smoke-test.mjs, prepare/install-offline.sh
+offline/    requirements-workspace.txt; filled by prepare-offline.sh (npm-cache, node, wheels; git-ignored)
+data/       runtime data in development (projects, jobs, workspaces; git-ignored)
+```
+
+## Requirements
+
+- Node.js **20** (the code is not tested on newer versions). All npm versions are pinned in the lockfiles.
+- Python **3.12**, with jupyterlab and jupyter-collaboration installed for workspaces.
+- PostgreSQL 14 or newer. The database must use `UTF8` encoding.
+- git.
+- Optional:
+  - Redis, when running several API instances.
+  - nginx.
+  - Slurm.
+  - py-node-hub, for the private registry.
+
+## Development
+
+```bash
+# 1. Database
+createdb -E UTF8 -T template0 pylab        # or: CREATE DATABASE pylab ENCODING 'UTF8' TEMPLATE template0;
+
+# 2. Backend
+cd backend
+cp .env.example .env                        # set DB_*, JWT_SECRET, PYTHON_BIN, JUPYTER_BIN, HUB_*
+npm ci && npm run build && npm start        # http://127.0.0.1:4000/api/health
+
+# 3. Frontend
+cd ../frontend
+npm ci && npm run dev                       # http://127.0.0.1:3001 (proxies /api to :4000)
+
+# 4. Single origin (needed for WebSockets: terminal, live logs, JupyterLab)
+node scripts/gateway.mjs                    # http://localhost:3000
+```
+
+The first start creates the administrator from `ADMIN_USERNAME` / `ADMIN_PASSWORD` (default
+`admin` / `admin12345`; **change it**) and the default forum categories. With `DB_SYNC=true`, TypeORM creates
+the schema automatically.
+
+API end-to-end test (needs a running backend and the admin account):
+
+```bash
+node scripts/smoke-test.mjs http://localhost:3000     # 44 checks: auth, files, git, PRs, runs, jobs, sharing, forum, admin
+```
+
+## Offline installation
+
+1. On a machine **with** internet access (Linux x86_64, Node 20, Python 3.12), run:
+   ```bash
+   ./scripts/prepare-offline.sh
+   ```
+   This fills `offline/`:
+   - `npm-cache/`: every npm package, including the Linux SWC compiler for Next.js.
+   - `node/`: the Node 20 runtime.
+   - `wheels/`: Python 3.12 manylinux wheels for JupyterLab and the scientific stack (`offline/requirements-workspace.txt`).
+2. Copy the whole folder to the server.
+3. On the server, which needs PostgreSQL, python3.12, git and nginx, run as root:
+   ```bash
+   PREFIX=/opt/pylab ./scripts/install-offline.sh
+   ```
+   The script:
+   - installs Node into `/opt/pylab/node`;
+   - runs `npm ci --offline` and builds both apps;
+   - creates the workspace interpreter at `/opt/pylab/python` from the wheels;
+   - writes `backend/.env` with a random `JWT_SECRET`;
+   - installs the systemd units and the nginx site.
+4. Create the database, edit `/opt/pylab/backend/.env`, then run:
+   ```bash
+   systemctl enable --now pylab-api pylab-web && systemctl reload nginx
+   ```
+5. To let users `pip install` these packages too, upload `offline/wheels` into a py-node-hub Python repository
+   and set `HUB_PYTHON_REPO`.
+
+The UI loads no remote fonts, scripts or images. Next.js telemetry is off, and JupyterLab is started with
+news and update checks off.
+
+## Configuration (backend/.env)
+
+See [backend/.env.example](backend/.env.example). The most important settings:
+
+| Variable | Meaning |
+|---|---|
+| `PUBLIC_URL` | External origin, for example `https://pylab.example.org` |
+| `DB_*` / `DATABASE_URL` | PostgreSQL connection |
+| `DB_SYNC` | Auto-create and update the schema. Keep it on for the first start, then optionally turn it off |
+| `JWT_SECRET`, `COOKIE_SECURE` | Session signing; set `COOKIE_SECURE=true` behind HTTPS |
+| `DATA_DIR` | Projects, job and workspace directories. Use a **shared filesystem** with Slurm |
+| `COMPUTE_PROVIDER` | `local` or `slurm` |
+| `PYTHON_BIN`, `JUPYTER_BIN` | Interpreter and JupyterLab used for runs and workspaces |
+| `LOCAL_LIMITS` | `systemd` (cgroup scope per job: CPUQuota, MemoryMax), `prlimit`, or `none` |
+| `EXEC_WRAPPER` | Command prefix for every user process. Placeholders: `{user} {userId} {projectDir} {cpu} {memMb}` |
+| `SLURM_PARTITION`, `SLURM_WORKSPACE_PARTITION` | Partitions for batch jobs and JupyterLab sessions |
+| `WORKSPACE_IDLE_MINUTES` | Idle JupyterLab shutdown |
+| `HUB_URL`, `HUB_PUBLIC_URL`, `HUB_SERVICE_TOKEN`, `HUB_PYTHON_REPO` | py-node-hub integration |
+| `REDIS_URL` | Shares real-time events across several API instances |
+
+## Compute providers
+
+**Local.** Jobs and workspaces run as detached processes on the API host. They survive API restarts and
+are tracked through `status.json` from `assets/job_runner.py`.
+- `LOCAL_LIMITS=systemd` starts each one in its own transient cgroup scope with `systemd-run --scope`,
+  using `CPUQuota` and `MemoryMax`.
+- `prlimit` sets only address-space and CPU-time limits.
+
+**Slurm.** Batch jobs become `sbatch` scripts with `--cpus-per-task`, `--mem`, `--time` and
+the partition.
+- JupyterLab runs as a Slurm job. It writes `host:port` to a shared file, and the API proxies to that node.
+- Requirements:
+  - `DATA_DIR` must be mounted at the same path on every compute node.
+  - The API host needs the Slurm client commands.
+  - Compute nodes must be reachable from the API host on high ports.
+- *Admin → Monitoring* shows nodes from `sinfo`.
+
+## Security notes
+
+- Every user process runs as the service account (`pylab`). On a shared or multi-tenant server, set
+  `EXEC_WRAPPER` to a sandbox so user code can only see its own project. With bubblewrap, for example:
+  ```
+  EXEC_WRAPPER=bwrap --die-with-parent --unshare-pid --ro-bind /usr /usr --ro-bind /opt/pylab/python /opt/pylab/python --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --proc /proc --dev /dev --tmpfs /tmp --bind {projectDir} {projectDir} --chdir {projectDir}
+  ```
+  On Slurm, user isolation comes from the cluster itself; you can map `{user}` to a cluster account in
+  your wrapper.
+- The Jupyter proxy authenticates the PyLab session first. It then injects the workspace token and strips
+  PyLab cookies, so notebook code never sees the session cookie.
+- Each JupyterLab listens only on `127.0.0.1` (local provider) and has a random token.
+- Change the default admin password and `JWT_SECRET`, and serve PyLab over HTTPS.
+
+## Scope and limits
+
+The following are tested:
+- the API, with 44 end-to-end checks;
+- WebSocket run streaming;
+- the terminal;
+- frontend type-checking and the production build.
+
+JupyterLab and py-node-hub are integrated but must be checked in the target environment.
+
+Known limits:
+- Debugging uses JupyterLab's debugger (ipykernel/debugpy) or `pdb` in the terminal. The code editor has
+  no debugger of its own.
+- Real-time co-editing exists for notebooks only, through jupyter-collaboration. Plain files use
+  save-conflict detection instead.
+- Without `node-pty`, the terminal uses `script(1)` on Linux, which provides a PTY, or plain pipes on
+  Windows. Install `node-pty` (it needs build tools) for full terminal behaviour.
+- The schema is managed with TypeORM `synchronize`. For strictly controlled production changes, generate
+  migrations with the TypeORM CLI.

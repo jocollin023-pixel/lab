@@ -113,8 +113,8 @@ export default function PostPage() {
           <div className="grow" style={{ minWidth: 0 }}>
             {r.deleted ? <span className="muted">{t('This reply was removed.')}</span> : editReply?.id === r.id ? (
               <>
-                <MarkdownEditor value={editReply.body} onChange={(v) => setEditReply({ id: r.id, body: v })} />
-                <div className="row mt-s"><button className="btn sm primary" onClick={async () => { if (await act(() => api.put(`/forum/replies/${r.id}`, { body: editReply.body }))) { setEditReply(null); load(); } }}>{t('Save')}</button><button className="btn sm" onClick={() => setEditReply(null)}>{t('Cancel')}</button></div>
+                <MarkdownEditor value={editReply!.body} onChange={(v) => setEditReply({ id: r.id, body: v })} />
+                <div className="row mt-s"><button className="btn sm primary" onClick={async () => { if (await act(() => api.put(`/forum/replies/${r.id}`, { body: editReply!.body }))) { setEditReply(null); load(); } }}>{t('Save')}</button><button className="btn sm" onClick={() => setEditReply(null)}>{t('Cancel')}</button></div>
               </>
             ) : <Markdown>{r.body}</Markdown>}
             <div className="row small mt-s muted">

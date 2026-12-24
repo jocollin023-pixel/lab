@@ -10,7 +10,6 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch dist/main.js",
-    "seed": "node dist/seed.js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

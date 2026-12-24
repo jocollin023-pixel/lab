@@ -1,0 +1,23 @@
+[Unit]
+Description=PyLab API (NestJS)
+After=network.target postgresql.service redis.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=pylab
+Group=pylab
+WorkingDirectory=/opt/pylab/backend
+EnvironmentFile=/opt/pylab/backend/.env
+Environment=NODE_ENV=production
+Environment=PATH=/opt/pylab/node/bin:/opt/pylab/python/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/pylab/node/bin/node dist/main.js
+Restart=on-failure
+RestartSec=3
+# Workspaces/jobs are started detached with their own cgroup scopes (LOCAL_LIMITS=systemd);
+# do not kill them when the API restarts.
+KillMode=process
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
