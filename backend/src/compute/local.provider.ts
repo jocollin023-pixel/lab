@@ -1,0 +1,163 @@
+import { Logger } from '@nestjs/common';
+import { execFileSync, spawn } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { config } from '../config';
+import {
+  ComputeProvider, ExecContext, JobSpec, JobState, jupyterArgs, NodeInfo, portOpen, readRunnerStatus, RUNNER,
+  runnerToState, WorkspaceSpec, WorkspaceState, wrapArgv,
+} from './provider';
+
+const isWin = process.platform === 'win32';
+
+function hasCommand(cmd: string) {
+  try {
+    execFileSync(isWin ? 'where' : 'which', [cmd], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function pidAlive(pid: number) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e: any) {
+    return e.code === 'EPERM';
+  }
+}
+
+export function killTree(pid: number) {
+  if (!pid) return;
+  try {
+    if (isWin) spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGTERM');
+  } catch {
+    try { process.kill(pid, 'SIGTERM'); } catch {}
+  }
+}
+
+/**
+ * Runs workspaces and jobs as local processes. CPU and memory limits are applied with cgroups
+ * through `systemd-run --scope` (LOCAL_LIMITS=systemd), or with prlimit (LOCAL_LIMITS=prlimit).
+ * Processes are detached, so batch jobs survive browser disconnects and backend restarts.
+ */
+export class LocalProvider implements ComputeProvider {
+  readonly name = 'local' as const;
+  private log = new Logger('LocalProvider');
+  private limits: string;
+
+  constructor() {
+    this.limits = config.compute.limits;
+    if (this.limits === 'systemd' && !hasCommand('systemd-run')) this.limits = 'none';
+    if (this.limits === 'prlimit' && !hasCommand('prlimit')) this.limits = 'none';
+    this.log.log(`Resource limits: ${this.limits}`);
+  }
+
+  /** Prefix argv with resource-limit and sandbox wrappers */
+  limitArgv(argv: string[], ctx: ExecContext, unit?: string): string[] {
+    let out = wrapArgv(argv, ctx);
+    if (this.limits === 'systemd') {
+      const pre = ['systemd-run', '--scope', '--quiet', '--collect',
+        `-p`, `MemoryMax=${ctx.memoryMb}M`, `-p`, `CPUQuota=${Math.round(ctx.cpu * 100)}%`, `-p`, 'TasksMax=512'];
+      if (unit) pre.push(`--unit=${unit}`);
+      out = [...pre, ...out];
+    } else if (this.limits === 'prlimit') {
+      // RLIMIT_AS is a coarse memory limit; leave headroom for virtual-memory-hungry libraries
+      out = ['prlimit', `--as=${(ctx.memoryMb + 2048) * 1024 * 1024}`, '--nproc=512', '--', ...out];
+    }
+    return out;
+  }
+
+  async submitJob(spec: JobSpec) {
+    fs.mkdirSync(spec.jobDir, { recursive: true });
+    const runnerArgs = [RUNNER, '--dir', spec.jobDir, '--cwd', spec.projectDir, '--timeout', String(spec.timeLimitMin * 60), '--', ...spec.argv];
+    const argv = this.limitArgv([config.compute.python, ...runnerArgs], spec, `pylab-job-${spec.jobId}`);
+    const child = spawn(argv[0], argv.slice(1), {
+      cwd: spec.projectDir, env: { ...process.env, ...spec.env }, detached: true, stdio: 'ignore', windowsHide: true,
+    });
+    child.unref();
+    fs.writeFileSync(path.join(spec.jobDir, 'launcher.pid'), String(child.pid));
+    return { externalId: String(child.pid), node: os.hostname() };
+  }
+
+  async jobState(externalId: string, jobDir: string): Promise<JobState> {
+    const st = runnerToState(readRunnerStatus(jobDir));
+    if (st && st.status !== 'running') return st;
+    const runnerPid = readRunnerStatus(jobDir)?.runnerPid;
+    const alive = pidAlive(Number(runnerPid || externalId));
+    if (st && alive) return st;
+    if (!st && alive) return { status: 'queued' };
+    // Process gone without a final status: crashed / killed / host rebooted
+    return { status: 'failed', exitCode: st?.exitCode ?? null, message: 'Job process ended unexpectedly', finishedAt: new Date() };
+  }
+
+  async cancelJob(externalId: string, jobDir: string) {
+    const s = readRunnerStatus(jobDir);
+    const pid = Number(s?.runnerPid || externalId);
+    if (isWin) {
+      killTree(pid);
+      fs.writeFileSync(path.join(jobDir, 'status.json'), JSON.stringify({ ...(s || {}), state: 'cancelled', finishedAt: new Date().toISOString() }));
+    } else {
+      try { process.kill(pid, 'SIGTERM'); } catch {}
+    }
+  }
+
+  private usedPorts = new Set<number>();
+
+  private async freePort(): Promise<number> {
+    for (let p = config.compute.portMin; p <= config.compute.portMax; p++) {
+      if (this.usedPorts.has(p)) continue;
+      if (!(await portOpen('127.0.0.1', p, 150))) {
+        this.usedPorts.add(p);
+        setTimeout(() => this.usedPorts.delete(p), 60_000);
+        return p;
+      }
+    }
+    throw new Error('No free workspace port available');
+  }
+
+  async startWorkspace(spec: WorkspaceSpec) {
+    fs.mkdirSync(spec.workspaceDir, { recursive: true });
+    const port = await this.freePort();
+    const argv = this.limitArgv([config.compute.jupyter, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `pylab-ws-${spec.workspaceId}`);
+    const logFd = fs.openSync(path.join(spec.workspaceDir, 'jupyter.log'), 'a');
+    const child = spawn(argv[0], argv.slice(1), {
+      cwd: spec.projectDir, env: { ...process.env, ...spec.env }, detached: true, stdio: ['ignore', logFd, logFd], windowsHide: true,
+      shell: isWin, // allow jupyter.cmd / jupyter.exe resolution on Windows
+    });
+    child.on('error', (e) => fs.appendFileSync(path.join(spec.workspaceDir, 'jupyter.log'), `\nspawn error: ${e.message}\n`));
+    child.unref();
+    fs.closeSync(logFd);
+    return { externalId: String(child.pid), host: '127.0.0.1', port };
+  }
+
+  async workspaceState(externalId: string, workspaceDir: string, host?: string | null, port?: number | null): Promise<WorkspaceState> {
+    const alive = pidAlive(Number(externalId));
+    if (!alive) {
+      let tail = '';
+      try { tail = fs.readFileSync(path.join(workspaceDir, 'jupyter.log'), 'utf8').slice(-1500); } catch {}
+      return { running: false, message: tail };
+    }
+    const up = !!port && (await portOpen(host || '127.0.0.1', port));
+    return { running: up, pending: !up, host, port };
+  }
+
+  async stopWorkspace(externalId: string) {
+    killTree(Number(externalId));
+  }
+
+  async nodes(): Promise<NodeInfo[]> {
+    return [{
+      name: os.hostname(), cpus: os.cpus().length, memoryMb: Math.round(os.totalmem() / 1048576),
+      state: 'up', partitions: 'local', cpuLoad: os.loadavg()[0],
+    }];
+  }
+
+  async partitions() {
+    return ['local'];
+  }
+}

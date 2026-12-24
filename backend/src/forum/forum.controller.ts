@@ -1,0 +1,340 @@
+import {
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Post,
+  Put, Query, Res, UploadedFile, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { Response } from 'express';
+import * as fs from 'fs';
+import * as path from 'path';
+import { DataSource, In, Repository } from 'typeorm';
+import { AuthUser, CurrentUser, Public, Roles } from '../common/auth';
+import { randomToken, rateLimit, TooManyRequestsException } from '../common/util';
+import { config } from '../config';
+import { AuditService, NotificationsService, SettingsService } from '../core/core.services';
+import { ForumCategory, ForumPost, ForumReply, ForumTag, Project, Report, User, Vote } from '../entities';
+import { publicUser } from '../users/users.controller';
+
+const ATTACH_DIR = () => path.join(config.dataDir, 'attachments');
+const ATTACH_TYPES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.pdf': 'application/pdf', '.txt': 'text/plain', '.csv': 'text/csv', '.py': 'text/plain', '.ipynb': 'application/json',
+  '.zip': 'application/zip', '.json': 'application/json', '.log': 'text/plain',
+};
+const REP = { postUp: 5, replyUp: 10, down: -2, accepted: 15 };
+
+@Controller('forum')
+export class ForumController {
+  constructor(
+    @InjectRepository(ForumCategory) private categories: Repository<ForumCategory>,
+    @InjectRepository(ForumPost) private posts: Repository<ForumPost>,
+    @InjectRepository(ForumReply) private replies: Repository<ForumReply>,
+    @InjectRepository(ForumTag) private tags: Repository<ForumTag>,
+    @InjectRepository(Vote) private votes: Repository<Vote>,
+    @InjectRepository(Report) private reports: Repository<Report>,
+    @InjectRepository(Project) private projects: Repository<Project>,
+    @InjectRepository(User) private users: Repository<User>,
+    private ds: DataSource,
+    private notify: NotificationsService,
+    private settings: SettingsService,
+    private audit: AuditService,
+  ) {}
+
+  private async guard(cu?: AuthUser) {
+    if (!cu && !(await this.settings.get('guestAccess'))) throw new ForbiddenException('Login required');
+  }
+
+  @Public() @Get('categories')
+  async listCategories(@CurrentUser() cu?: AuthUser) {
+    await this.guard(cu);
+    const cats = await this.categories.find({ order: { position: 'ASC' } });
+    const counts = await this.posts.createQueryBuilder('p').select('p.categoryId', 'id').addSelect('COUNT(*)', 'n')
+      .where('p.deleted = false').groupBy('p.categoryId').getRawMany();
+    return cats.map((c) => ({ ...c, postCount: Number(counts.find((x) => x.id === c.id)?.n || 0) }));
+  }
+
+  @Public() @Get('tags')
+  async popularTags() {
+    return this.ds.query(`SELECT t.name, COUNT(pt."forumPostsId")::int AS count FROM forum_tags t
+      JOIN post_tags pt ON pt."forumTagsId" = t.id JOIN forum_posts p ON p.id = pt."forumPostsId" AND p.deleted = false
+      GROUP BY t.name ORDER BY count DESC LIMIT 40`);
+  }
+
+  @Public() @Get('posts')
+  async list(@CurrentUser() cu: AuthUser | undefined, @Query() q: any) {
+    await this.guard(cu);
+    const take = 20;
+    const page = Math.max(1, Number(q.page) || 1);
+    const qb = this.posts.createQueryBuilder('p').leftJoinAndSelect('p.author', 'a').leftJoinAndSelect('p.category', 'c')
+      .leftJoinAndSelect('p.tags', 't').where('p.deleted = false');
+    if (q.category) qb.andWhere('c.slug = :slug', { slug: q.category });
+    if (q.tag) qb.andWhere(`p.id IN (SELECT pt."forumPostsId" FROM post_tags pt JOIN forum_tags ft ON ft.id = pt."forumTagsId" WHERE ft.name = :tag)`, { tag: String(q.tag).toLowerCase() });
+    if (q.author) qb.andWhere('a.username = :author', { author: q.author });
+    if (q.projectId) qb.andWhere('p.projectId = :pid', { pid: q.projectId });
+    if (q.q) {
+      qb.andWhere(`(to_tsvector('simple', p.title || ' ' || p.body) @@ plainto_tsquery('simple', :q) OR p.title ILIKE :like)`, { q: q.q, like: `%${q.q}%` });
+    }
+    if (q.sort === 'unanswered') qb.andWhere('p.isQuestion = true AND p.acceptedReplyId IS NULL AND p.replyCount = 0');
+    qb.orderBy('p.pinned', 'DESC');
+    if (q.sort === 'top') qb.addOrderBy('p.score', 'DESC');
+    else if (q.sort === 'new') qb.addOrderBy('p.createdAt', 'DESC');
+    else qb.addOrderBy('p.lastActivityAt', 'DESC');
+    qb.skip((page - 1) * take).take(take);
+    const [rows, total] = await qb.getManyAndCount();
+    return {
+      items: rows.map((p) => ({ ...p, body: p.body.slice(0, 300), author: publicUser(p.author), tags: p.tags.map((t) => t.name) })),
+      total, pageSize: take,
+    };
+  }
+
+  private async resolveTags(names: any): Promise<ForumTag[]> {
+    const list = Array.from(new Set((Array.isArray(names) ? names : String(names || '').split(','))
+      .map((t: any) => String(t).trim().toLowerCase().replace(/[^a-z0-9а-яё+#.\-]/gi, '').slice(0, 32)).filter(Boolean))).slice(0, 5);
+    const out: ForumTag[] = [];
+    for (const name of list) {
+      let t = await this.tags.findOne({ where: { name } });
+      if (!t) t = await this.tags.save(this.tags.create({ name }));
+      out.push(t);
+    }
+    return out;
+  }
+
+  /** Only public projects can be shared in posts: private content is never exposed */
+  private async checkProjectLink(cu: AuthUser, projectId?: string | null) {
+    if (!projectId) return null;
+    const p = await this.projects.findOne({ where: { id: projectId } });
+    if (!p) throw new BadRequestException('Linked project not found');
+    if (p.visibility !== 'public') {
+      throw new ForbiddenException('Only public projects can be shared in the forum. Make the project public first (project settings).');
+    }
+    return p;
+  }
+
+  @Post('posts')
+  async create(@CurrentUser() cu: AuthUser, @Body() body: any) {
+    if (!rateLimit('post:' + cu.id, 10, 600_000)) throw new TooManyRequestsException('You are posting too fast');
+    const cat = await this.categories.findOne({ where: { id: String(body.categoryId || '') } });
+    if (!cat) throw new BadRequestException('Choose a category');
+    const title = String(body.title || '').trim();
+    const text = String(body.body || '').trim();
+    if (title.length < 5) throw new BadRequestException('Title must be at least 5 characters');
+    if (!text) throw new BadRequestException('Body is required');
+    await this.checkProjectLink(cu, body.projectId);
+    const post = await this.posts.save(this.posts.create({
+      categoryId: cat.id, authorId: cu.id, title: title.slice(0, 200), body: text.slice(0, 100_000),
+      isQuestion: body.isQuestion !== false, projectId: body.projectId || null,
+      notebookPath: body.projectId && body.notebookPath ? String(body.notebookPath).slice(0, 1024) : null,
+      tags: await this.resolveTags(body.tags), lastActivityAt: new Date(),
+    }));
+    await this.notify.notifyMentions(text, cu.id, { type: 'mention', title: `${cu.username} mentioned you in "${post.title}"`, link: `/forum/${post.id}` });
+    return post;
+  }
+
+  @Public() @Get('posts/:id')
+  async get(@CurrentUser() cu: AuthUser | undefined, @Param('id') id: string) {
+    await this.guard(cu);
+    const post = await this.posts.findOne({ where: { id }, relations: ['author', 'category', 'tags'] });
+    if (!post || (post.deleted && cu?.role !== 'admin')) throw new NotFoundException('Post not found');
+    this.posts.increment({ id }, 'viewCount', 1).catch(() => undefined);
+    const replies = await this.replies.find({ where: { postId: id }, relations: ['author'], order: { createdAt: 'ASC' } });
+    let myVotes: Record<string, number> = {};
+    if (cu) {
+      const v = await this.votes.find({ where: { userId: cu.id, targetId: In([id, ...replies.map((r) => r.id)]) } });
+      myVotes = Object.fromEntries(v.map((x) => [x.targetId, x.value]));
+    }
+    let project = null;
+    if (post.projectId) {
+      const p = await this.projects.findOne({ where: { id: post.projectId } });
+      // A project that was made private later is hidden from the post
+      if (p && p.visibility === 'public') project = { id: p.id, name: p.name, description: p.description };
+    }
+    return {
+      ...post, author: publicUser(post.author), tags: post.tags.map((t) => t.name), project, myVotes,
+      replies: replies.map((r) => ({ ...r, body: r.deleted ? '' : r.body, author: publicUser(r.author) })),
+    };
+  }
+
+  @Put('posts/:id')
+  async update(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const post = await this.posts.findOne({ where: { id }, relations: ['tags'] });
+    if (!post || post.deleted) throw new NotFoundException();
+    if (post.authorId !== cu.id && cu.role !== 'admin') throw new ForbiddenException();
+    if (body.title !== undefined) post.title = String(body.title).trim().slice(0, 200);
+    if (body.body !== undefined) post.body = String(body.body).slice(0, 100_000);
+    if (body.categoryId) post.categoryId = body.categoryId;
+    if (body.tags !== undefined) post.tags = await this.resolveTags(body.tags);
+    if (body.projectId !== undefined) {
+      await this.checkProjectLink(cu, body.projectId);
+      post.projectId = body.projectId || null;
+      post.notebookPath = body.projectId ? body.notebookPath || null : null;
+    }
+    await this.posts.save(post);
+    return { ok: true };
+  }
+
+  @Delete('posts/:id')
+  async remove(@CurrentUser() cu: AuthUser, @Param('id') id: string) {
+    const post = await this.posts.findOne({ where: { id } });
+    if (!post) throw new NotFoundException();
+    if (post.authorId !== cu.id && cu.role !== 'admin') throw new ForbiddenException();
+    await this.posts.update(id, { deleted: true });
+    if (cu.role === 'admin' && post.authorId !== cu.id) this.audit.record(cu, 'forum.post_removed', id, { title: post.title });
+    return { ok: true };
+  }
+
+  @Post('posts/:id/moderate') @Roles('admin') @HttpCode(200)
+  async moderate(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const patch: Partial<ForumPost> = {};
+    if (body.pinned !== undefined) patch.pinned = !!body.pinned;
+    if (body.locked !== undefined) patch.locked = !!body.locked;
+    if (body.deleted !== undefined) patch.deleted = !!body.deleted;
+    await this.posts.update(id, patch);
+    this.audit.record(cu, 'forum.moderate', id, patch);
+    return { ok: true };
+  }
+
+  @Post('posts/:id/replies')
+  async reply(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    if (!rateLimit('reply:' + cu.id, 30, 600_000)) throw new TooManyRequestsException('You are posting too fast');
+    const post = await this.posts.findOne({ where: { id } });
+    if (!post || post.deleted) throw new NotFoundException();
+    if (post.locked && cu.role !== 'admin') throw new ForbiddenException('This discussion is locked');
+    const text = String(body.body || '').trim();
+    if (!text) throw new BadRequestException('Reply is empty');
+    const r = await this.replies.save(this.replies.create({ postId: id, authorId: cu.id, body: text.slice(0, 100_000) }));
+    await this.posts.update(id, { replyCount: () => '"replyCount" + 1', lastActivityAt: new Date() } as any);
+    const link = `/forum/${id}#reply-${r.id}`;
+    if (post.authorId !== cu.id) {
+      await this.notify.notify(post.authorId, { type: 'forum.reply', title: `${cu.username} replied to "${post.title}"`, body: text.slice(0, 200), link });
+    }
+    await this.notify.notifyMentions(text, cu.id, { type: 'mention', title: `${cu.username} mentioned you in "${post.title}"`, body: text.slice(0, 200), link });
+    return r;
+  }
+
+  @Put('replies/:id')
+  async editReply(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const r = await this.replies.findOne({ where: { id } });
+    if (!r || r.deleted) throw new NotFoundException();
+    if (r.authorId !== cu.id && cu.role !== 'admin') throw new ForbiddenException();
+    await this.replies.update(id, { body: String(body.body || '').slice(0, 100_000) });
+    return { ok: true };
+  }
+
+  @Delete('replies/:id')
+  async deleteReply(@CurrentUser() cu: AuthUser, @Param('id') id: string) {
+    const r = await this.replies.findOne({ where: { id } });
+    if (!r) throw new NotFoundException();
+    if (r.authorId !== cu.id && cu.role !== 'admin') throw new ForbiddenException();
+    await this.replies.update(id, { deleted: true });
+    await this.posts.decrement({ id: r.postId }, 'replyCount', 1);
+    return { ok: true };
+  }
+
+  @Post('vote') @HttpCode(200)
+  async vote(@CurrentUser() cu: AuthUser, @Body() body: any) {
+    const targetType = body.targetType === 'reply' ? 'reply' : 'post';
+    const value = Math.sign(Number(body.value) || 0);
+    const repo: Repository<any> = targetType === 'post' ? this.posts : this.replies;
+    const target = await repo.findOne({ where: { id: String(body.targetId) } });
+    if (!target || target.deleted) throw new NotFoundException();
+    if (target.authorId === cu.id) throw new BadRequestException('You cannot vote on your own content');
+    const existing = await this.votes.findOne({ where: { userId: cu.id, targetType, targetId: target.id } });
+    const old = existing?.value || 0;
+    if (old === value) return { score: target.score, myVote: value };
+    if (value === 0) await this.votes.delete(existing!.id);
+    else await this.votes.save({ ...(existing || {}), userId: cu.id, targetType, targetId: target.id, value });
+    const delta = value - old;
+    await repo.update(target.id, { score: () => `score + ${delta}` } as any);
+    const repOf = (v: number) => (v > 0 ? (targetType === 'post' ? REP.postUp : REP.replyUp) : v < 0 ? REP.down : 0);
+    const repDelta = repOf(value) - repOf(old);
+    if (repDelta) await this.users.update(target.authorId, { reputation: () => `reputation + ${repDelta}` } as any);
+    return { score: target.score + delta, myVote: value };
+  }
+
+  @Post('posts/:id/accept') @HttpCode(200)
+  async accept(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const post = await this.posts.findOne({ where: { id } });
+    if (!post) throw new NotFoundException();
+    if (post.authorId !== cu.id && cu.role !== 'admin') throw new ForbiddenException('Only the author can accept an answer');
+    const replyId: string | null = body.replyId || null;
+    if (post.acceptedReplyId) {
+      const prev = await this.replies.findOne({ where: { id: post.acceptedReplyId } });
+      if (prev && prev.authorId !== post.authorId) await this.users.decrement({ id: prev.authorId }, 'reputation', REP.accepted);
+    }
+    if (replyId) {
+      const r = await this.replies.findOne({ where: { id: replyId, postId: id } });
+      if (!r) throw new NotFoundException('Reply not found');
+      if (r.authorId !== post.authorId) await this.users.increment({ id: r.authorId }, 'reputation', REP.accepted);
+      await this.notify.notify(r.authorId, { type: 'forum.accepted', title: `Your answer was accepted: "${post.title}"`, link: `/forum/${id}#reply-${r.id}` });
+    }
+    await this.posts.update(id, { acceptedReplyId: replyId });
+    return { ok: true };
+  }
+
+  @Post('report')
+  async report(@CurrentUser() cu: AuthUser, @Body() body: any) {
+    const reason = String(body.reason || '').trim();
+    if (!reason) throw new BadRequestException('Please give a reason');
+    return this.reports.save(this.reports.create({
+      reporterId: cu.id, targetType: body.targetType === 'reply' ? 'reply' : 'post', targetId: String(body.targetId), reason: reason.slice(0, 2000),
+    }));
+  }
+
+  @Get('reports') @Roles('admin')
+  async listReports(@Query('status') status = 'open') {
+    const rows = await this.reports.find({ where: status === 'all' ? {} : { status: status as any }, relations: ['reporter'], order: { createdAt: 'DESC' }, take: 200 });
+    const out = [];
+    for (const r of rows) {
+      let excerpt = '', postId = r.targetId;
+      if (r.targetType === 'post') excerpt = (await this.posts.findOne({ where: { id: r.targetId } }))?.title || '(deleted)';
+      else {
+        const rep = await this.replies.findOne({ where: { id: r.targetId } });
+        excerpt = rep?.body.slice(0, 200) || '(deleted)';
+        postId = rep?.postId || '';
+      }
+      out.push({ ...r, reporter: publicUser(r.reporter), excerpt, postId });
+    }
+    return out;
+  }
+
+  @Post('reports/:id') @Roles('admin') @HttpCode(200)
+  async resolveReport(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const r = await this.reports.findOne({ where: { id } });
+    if (!r) throw new NotFoundException();
+    if (body.removeContent) {
+      if (r.targetType === 'post') await this.posts.update(r.targetId, { deleted: true });
+      else await this.replies.update(r.targetId, { deleted: true });
+    }
+    await this.reports.update(id, { status: body.status === 'dismissed' ? 'dismissed' : 'resolved' });
+    this.audit.record(cu, 'forum.report_resolved', id, { removed: !!body.removeContent });
+    return { ok: true };
+  }
+
+  /* --------------------------------------------------------- attachments */
+
+  @Post('attachments')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
+  async upload(@CurrentUser() cu: AuthUser, @UploadedFile() file: Express.Multer.File) {
+    if (!file) throw new BadRequestException('No file');
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!ATTACH_TYPES[ext]) throw new BadRequestException('File type not allowed');
+    fs.mkdirSync(ATTACH_DIR(), { recursive: true });
+    const name = randomToken(12) + ext;
+    fs.writeFileSync(path.join(ATTACH_DIR(), name), file.buffer);
+    this.audit.record(cu, 'forum.attachment', name, { original: file.originalname, size: file.size });
+    return { url: `/api/forum/attachments/${name}`, name: file.originalname, image: ATTACH_TYPES[ext].startsWith('image/') };
+  }
+
+  @Public() @Get('attachments/:name')
+  attachment(@Param('name') name: string, @Res() res: Response) {
+    if (!/^[a-f0-9]{24}\.[a-z0-9]+$/.test(name)) throw new NotFoundException();
+    const file = path.join(ATTACH_DIR(), name);
+    if (!fs.existsSync(file)) throw new NotFoundException();
+    const type = ATTACH_TYPES[path.extname(name)] || 'application/octet-stream';
+    res.setHeader('Content-Type', type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    if (!type.startsWith('image/')) res.setHeader('Content-Disposition', 'attachment');
+    fs.createReadStream(file).pipe(res);
+  }
+}

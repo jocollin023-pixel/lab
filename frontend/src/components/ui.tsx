@@ -1,0 +1,200 @@
+'use client';
+import { X, Copy, Check, Inbox } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { useApp } from '@/lib/app-context';
+
+export function Spinner() {
+  return <span className="spinner" />;
+}
+
+export function LoadingPage() {
+  return (
+    <div className="loading-page">
+      <Spinner />
+    </div>
+  );
+}
+
+export function Modal({ title, onClose, children, footer, size }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; size?: 'lg' }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${size || ''}`} role="dialog" aria-label={title}>
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Empty({ icon, title, children }: { icon?: React.ReactNode; title: string; children?: React.ReactNode }) {
+  return (
+    <div className="empty">
+      {icon || <Inbox size={36} />}
+      <h3>{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+const COLORS = ['#3b5bdb', '#0ca678', '#e8590c', '#ae3ec9', '#1098ad', '#f03e3e', '#5c940d', '#d6336c', '#7048e8', '#f59f00'];
+export function Avatar({ name, size }: { name: string; size?: 'lg' }) {
+  let h = 0;
+  for (const c of name || '?') h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return (
+    <span className={`avatar ${size || ''}`} style={{ background: COLORS[h % COLORS.length] }} title={name}>
+      {(name || '?').slice(0, 2)}
+    </span>
+  );
+}
+
+export function UserLink({ user }: { user: { username: string } | null | undefined }) {
+  if (!user) return <span className="muted">—</span>;
+  return <Link href={`/u/${user.username}`}>{user.username}</Link>;
+}
+
+const STATUS: Record<string, string> = {
+  running: 'info', queued: 'warn', starting: 'warn', completed: 'ok', failed: 'err', error: 'err', timeout: 'err',
+  cancelled: '', stopped: '', open: 'ok', merged: 'accent', closed: '', pending: 'warn', active: 'ok', suspended: 'err',
+};
+export function StatusBadge({ status }: { status: string }) {
+  const { t } = useApp();
+  const kind = STATUS[status] ?? '';
+  return (
+    <span className={`badge ${kind}`}>
+      {(status === 'running' || status === 'starting' || status === 'queued') && <span className={`dot ${kind} pulse`} />}
+      {t(status)}
+    </span>
+  );
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: React.ReactNode; count?: number }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="tabs" role="tablist">
+      {tabs.map((tb) => (
+        <button key={tb.id} role="tab" className={value === tb.id ? 'active' : ''} onClick={() => onChange(tb.id)}>
+          {tb.icon}
+          {tb.label}
+          {tb.count ? <span className="badge">{tb.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function CopyButton({ text, small }: { text: string; small?: boolean }) {
+  const [done, setDone] = useState(false);
+  const { t } = useApp();
+  return (
+    <button
+      className={`btn ${small ? 'sm' : ''} icon ghost copy`}
+      title={t('Copy')}
+      onClick={() => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          navigator.clipboard?.writeText(text).catch(() => document.execCommand('copy'));
+        } catch {
+          document.execCommand('copy');
+        }
+        ta.remove();
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+    >
+      {done ? <Check size={14} /> : <Copy size={14} />}
+    </button>
+  );
+}
+
+export function CodeBlock({ code }: { code: string }) {
+  return (
+    <div className="code-block">
+      <pre>{code}</pre>
+      <CopyButton text={code} small />
+    </div>
+  );
+}
+
+/** Dropdown menu anchored to a trigger button */
+export function Dropdown({ trigger, children, align = 'right' }: { trigger: React.ReactNode; children: React.ReactNode; align?: 'left' | 'right' }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: 'relative', display: 'inline-block' }}>
+      <span onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}>{trigger}</span>
+      {open && (
+        <div className="menu" style={{ [align]: 0, top: '100%', marginTop: 4 }} onClick={() => setOpen(false)}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Meter({ value, max }: { value: number; max: number }) {
+  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+  return (
+    <div className={`meter ${pct > 90 ? 'err' : pct > 75 ? 'warn' : ''}`}>
+      <div style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+export function Pager({ page, total, pageSize, onPage }: { page: number; total: number; pageSize: number; onPage: (p: number) => void }) {
+  const { t } = useApp();
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (pages <= 1) return null;
+  return (
+    <div className="pager">
+      <button className="btn sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>{t('Previous')}</button>
+      <span className="muted small">{t('Page {p} of {n}', { p: page, n: pages })}</span>
+      <button className="btn sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>{t('Next')}</button>
+    </div>
+  );
+}
+
+/** Prompt-style modal returning a string */
+export function PromptModal({ title, label, initial = '', onSubmit, onClose, submitLabel }: { title: string; label: string; initial?: string; onSubmit: (v: string) => void; onClose: () => void; submitLabel?: string }) {
+  const [v, setV] = useState(initial);
+  const { t } = useApp();
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>{t('Cancel')}</button>
+          <button className="btn primary" disabled={!v.trim()} onClick={() => onSubmit(v.trim())}>{submitLabel || t('OK')}</button>
+        </>
+      }
+    >
+      <form onSubmit={(e) => { e.preventDefault(); if (v.trim()) onSubmit(v.trim()); }}>
+        <label>{label}</label>
+        <input autoFocus value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => {
+          const dot = e.target.value.lastIndexOf('.');
+          if (dot > 0) e.target.setSelectionRange(0, dot);
+        }} />
+      </form>
+    </Modal>
+  );
+}

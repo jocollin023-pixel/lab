@@ -1,0 +1,221 @@
+import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import * as crypto from 'crypto';
+import { Repository } from 'typeorm';
+import { decryptSecret } from '../common/util';
+import { config } from '../config';
+import { User } from '../entities';
+
+export interface HubFile {
+  filename: string;
+  url: string;
+  version: string;
+  requiresPython?: string;
+  yanked?: boolean;
+  sha256?: string;
+  kind: 'wheel' | 'sdist' | 'other';
+}
+
+function decodeHtml(s: string) {
+  return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&');
+}
+
+export function normalize(name: string) {
+  return name.toLowerCase().replace(/[-_.]+/g, '-');
+}
+
+/** Extract the version from a wheel / sdist filename */
+export function versionFromFilename(filename: string): { version: string; kind: HubFile['kind'] } {
+  if (filename.endsWith('.whl')) return { version: filename.split('-')[1] || '?', kind: 'wheel' };
+  const m = filename.match(/^(.+?)-(\d[^-]*?)\.(tar\.gz|zip|tar\.bz2)$/);
+  if (m) return { version: m[2], kind: 'sdist' };
+  return { version: '?', kind: 'other' };
+}
+
+function cmpVersion(a: string, b: string) {
+  const pa = a.split(/[.+-]/), pb = b.split(/[.+-]/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? '', y = pb[i] ?? '';
+    const nx = Number(x), ny = Number(y);
+    if (!isNaN(nx) && !isNaN(ny) && nx !== ny) return nx - ny;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * Integration with the existing py-node-hub private package server (Django). PyLab never stores
+ * packages itself: it browses the hub's PEP 503 index / npm registry, forwards uploads with the
+ * user's own API key, and configures pip inside workspaces to install from the hub.
+ */
+@Injectable()
+export class RegistryService {
+  constructor(@InjectRepository(User) private users: Repository<User>) {}
+
+  async userToken(userId?: string | null): Promise<string | null> {
+    if (!userId) return null;
+    const u = await this.users.createQueryBuilder('u').addSelect('u.hubTokenEnc').where('u.id = :id', { id: userId }).getOne();
+    return decryptSecret(u?.hubTokenEnc);
+  }
+
+  private authHeader(token: string | null): Record<string, string> {
+    const t = token || config.hub.serviceToken;
+    return t ? { Authorization: 'Basic ' + Buffer.from(`__token__:${t}`).toString('base64') } : {};
+  }
+
+  private async fetchHub(path: string, token: string | null, init: RequestInit = {}) {
+    let res: Response;
+    try {
+      res = await fetch(config.hub.url + path, {
+        ...init,
+        headers: { 'User-Agent': 'pip/24.0 PyLab', ...this.authHeader(token), ...((init.headers as Record<string, string>) || {}) },
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch (e) {
+      throw new BadGatewayException(`Package registry unreachable at ${config.hub.url}`);
+    }
+    return res;
+  }
+
+  async status(userId?: string) {
+    let reachable = false;
+    try {
+      const r = await fetch(config.hub.url + '/api/v1/repositories/', { signal: AbortSignal.timeout(4000), headers: this.authHeader(await this.userToken(userId)) });
+      reachable = r.status < 500;
+    } catch {}
+    return {
+      url: config.hub.publicUrl, reachable, defaultRepo: config.hub.defaultPythonRepo,
+      linked: !!(await this.userToken(userId)), serviceToken: !!config.hub.serviceToken,
+    };
+  }
+
+  async repositories(userId?: string) {
+    const r = await this.fetchHub('/api/v1/repositories/', await this.userToken(userId));
+    if (r.status === 401) return { repositories: [], authRequired: true };
+    if (!r.ok) throw new BadGatewayException(`Registry error ${r.status}`);
+    const data: any = await r.json();
+    return { repositories: data.repositories || [] };
+  }
+
+  async listPython(repo: string, userId: string | undefined, q = '', page = 1) {
+    if (!/^[\w-]+$/.test(repo)) throw new BadRequestException('Invalid repository');
+    const r = await this.fetchHub(`/python/${repo}/simple/`, await this.userToken(userId));
+    if (r.status === 401 || r.status === 403) return { items: [], total: 0, authRequired: true, message: (await r.text()).slice(0, 300) };
+    if (r.status === 404) throw new NotFoundException('Repository not found');
+    if (!r.ok) throw new BadGatewayException(`Registry error ${r.status}`);
+    const html = await r.text();
+    const names = [...html.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => decodeHtml(m[1]).trim());
+    const filtered = q ? names.filter((n) => normalize(n).includes(normalize(q))) : names;
+    filtered.sort((a, b) => a.localeCompare(b));
+    const size = 50;
+    return { items: filtered.slice((page - 1) * size, page * size).map((name) => ({ name, ecosystem: 'python' })), total: filtered.length, pageSize: size };
+  }
+
+  async searchNode(repo: string, userId: string | undefined, q = '') {
+    if (!/^[\w-]+$/.test(repo)) throw new BadRequestException('Invalid repository');
+    const r = await this.fetchHub(`/node/${repo}/-/v1/search?text=${encodeURIComponent(q)}&size=100`, await this.userToken(userId));
+    if (r.status === 401 || r.status === 403) return { items: [], total: 0, authRequired: true };
+    if (!r.ok) throw new BadGatewayException(`Registry error ${r.status}`);
+    const data: any = await r.json();
+    return {
+      items: (data.objects || []).map((o: any) => ({ name: o.package.name, version: o.package.version, description: o.package.description, ecosystem: 'node' })),
+      total: data.total || 0, pageSize: 100,
+    };
+  }
+
+  async pythonPackage(repo: string, name: string, userId?: string) {
+    if (!/^[\w-]+$/.test(repo) || !/^[\w.-]+$/.test(name)) throw new BadRequestException('Invalid name');
+    const r = await this.fetchHub(`/python/${repo}/simple/${normalize(name)}/`, await this.userToken(userId));
+    if (r.status === 404) throw new NotFoundException('Package not found');
+    if (r.status === 401 || r.status === 403) return { authRequired: true, name, files: [], versions: [] };
+    if (!r.ok) throw new BadGatewayException(`Registry error ${r.status}`);
+    const html = await r.text();
+    const files: HubFile[] = [];
+    for (const m of html.matchAll(/<a ([^>]*)>([^<]+)<\/a>/g)) {
+      const attrs = m[1];
+      const href = decodeHtml(attrs.match(/href="([^"]+)"/)?.[1] || '');
+      const filename = decodeHtml(m[2]).trim();
+      const { version, kind } = versionFromFilename(filename);
+      files.push({
+        filename, url: href.split('#')[0], version, kind,
+        requiresPython: decodeHtml(attrs.match(/data-requires-python="([^"]*)"/)?.[1] || '') || undefined,
+        yanked: /data-yanked/.test(attrs),
+        sha256: href.match(/#sha256=([a-f0-9]+)/)?.[1],
+      });
+    }
+    const versions = [...new Set(files.map((f) => f.version))].sort(cmpVersion).reverse();
+    return {
+      name, repo, versions, files,
+      latest: versions.find((v) => files.some((f) => f.version === v && !f.yanked)) || versions[0],
+      hubPage: `${config.hub.publicUrl}/p/${repo}/${normalize(name)}/`,
+      install: this.installCommands(repo, name),
+    };
+  }
+
+  async nodePackage(repo: string, name: string, userId?: string) {
+    if (!/^[\w-]+$/.test(repo)) throw new BadRequestException('Invalid repository');
+    const r = await this.fetchHub(`/node/${repo}/${name.replace('/', '%2f')}`, await this.userToken(userId));
+    if (r.status === 404) throw new NotFoundException('Package not found');
+    if (!r.ok) throw new BadGatewayException(`Registry error ${r.status}`);
+    const doc: any = await r.json();
+    const versions = Object.keys(doc.versions || {}).sort(cmpVersion).reverse();
+    return {
+      name, repo, versions, latest: doc['dist-tags']?.latest, description: doc.description, readme: doc.readme,
+      hubPage: `${config.hub.publicUrl}/p/${repo}/${name}/`,
+      install: { npm: `npm install ${name} --registry ${config.hub.publicUrl}/node/${repo}/` },
+    };
+  }
+
+  installCommands(repo: string, name: string) {
+    const index = `${config.hub.publicUrl}/python/${repo}/simple/`;
+    return {
+      workspace: `pip install ${name}`,
+      pip: `pip install ${name} --index-url ${index}`,
+      requirements: `--index-url ${index}\n${name}`,
+    };
+  }
+
+  /** Forward a wheel / sdist to the hub's twine-compatible upload API using the user's key */
+  async uploadPython(userId: string, repo: string, file: Express.Multer.File) {
+    const token = await this.userToken(userId);
+    if (!token) throw new BadRequestException('Link your registry API key (with publish scope) in Settings first');
+    if (!/^[\w-]+$/.test(repo)) throw new BadRequestException('Invalid repository');
+    const fname = file.originalname;
+    if (!/\.(whl|tar\.gz)$/.test(fname)) throw new BadRequestException('Only .whl and .tar.gz files can be uploaded');
+    const { version, kind } = versionFromFilename(fname);
+    const name = fname.endsWith('.whl') ? fname.split('-')[0] : fname.replace(/-\d[^-]*\.tar\.gz$/, '');
+    const form = new FormData();
+    form.append(':action', 'file_upload');
+    form.append('protocol_version', '1');
+    form.append('metadata_version', '2.1');
+    form.append('name', name);
+    form.append('version', version);
+    form.append('filetype', kind === 'wheel' ? 'bdist_wheel' : 'sdist');
+    form.append('pyversion', kind === 'wheel' ? fname.split('-')[2] || 'py3' : 'source');
+    form.append('sha256_digest', crypto.createHash('sha256').update(file.buffer).digest('hex'));
+    form.append('content', new Blob([file.buffer]), fname);
+    const r = await this.fetchHub(`/python/${repo}/legacy/`, token, { method: 'POST', body: form as any, headers: { 'User-Agent': 'twine/5.0 PyLab' } });
+    const text = (await r.text()).trim();
+    if (!r.ok) throw new BadRequestException(`Upload rejected (${r.status}): ${text.slice(0, 500)}`);
+    return { ok: true, name, version, message: text.slice(0, 500) };
+  }
+
+  /** Environment variables that point pip (inside workspaces, terminals, jobs) at the hub */
+  async pipEnv(userId: string): Promise<Record<string, string>> {
+    const token = await this.userToken(userId);
+    const base = new URL(config.hub.publicUrl);
+    const index = new URL(`${config.hub.publicUrl}/python/${config.hub.defaultPythonRepo}/simple/`);
+    if (token) {
+      index.username = '__token__';
+      index.password = token;
+    }
+    const env: Record<string, string> = {
+      PIP_INDEX_URL: index.toString(),
+      PIP_DISABLE_PIP_VERSION_CHECK: '1',
+      PYLAB_REGISTRY_URL: config.hub.publicUrl,
+      npm_config_registry: `${config.hub.publicUrl}/node/npm/`,
+    };
+    if (base.protocol === 'http:') env.PIP_TRUSTED_HOST = base.hostname;
+    return env;
+  }
+}

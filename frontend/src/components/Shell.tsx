@@ -1,0 +1,143 @@
+'use client';
+import {
+  Bell, BookOpen, Boxes, Compass, Cpu, FolderGit2, LayoutDashboard, LogOut, MessagesSquare, Moon, Search, Settings, Shield, Sun, UserRound, Mail,
+} from 'lucide-react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
+import { useApp } from '@/lib/app-context';
+import { Avatar, Dropdown, LoadingPage } from './ui';
+
+const PUBLIC_PATHS = ['/login', '/register'];
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const { user, loading, settings, t, theme, toggleTheme, unread, refreshUser } = useApp();
+  const path = usePathname() || '/';
+  const router = useRouter();
+  const [search, setSearch] = useState('');
+
+  const isAuthPage = PUBLIC_PATHS.includes(path);
+  const guestAllowed = path.startsWith('/explore') || path.startsWith('/forum') || path.startsWith('/u/') || path.startsWith('/projects/');
+
+  useEffect(() => {
+    if (loading || isAuthPage) return;
+    if (!user && !(guestAllowed && settings.guestAccess)) {
+      router.replace(`/login?next=${encodeURIComponent(path)}`);
+    }
+  }, [loading, user, isAuthPage, guestAllowed, settings.guestAccess, path, router]);
+
+  useEffect(() => {
+    document.title = settings.siteName;
+  }, [settings.siteName]);
+
+  if (isAuthPage) return <>{children}</>;
+  if (loading) return <LoadingPage />;
+  if (!user && !(guestAllowed && settings.guestAccess)) return <LoadingPage />;
+
+  const nav = [
+    { href: '/', label: t('Dashboard'), icon: <LayoutDashboard size={17} />, auth: true },
+    { href: '/projects', label: t('Projects'), icon: <FolderGit2 size={17} />, auth: true },
+    { href: '/explore', label: t('Explore'), icon: <Compass size={17} /> },
+    { href: '/jobs', label: t('Jobs'), icon: <Cpu size={17} />, auth: true },
+    { href: '/packages', label: t('Packages'), icon: <Boxes size={17} />, auth: true },
+    { href: '/forum', label: t('Community'), icon: <MessagesSquare size={17} /> },
+  ];
+  const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
+
+  const logout = async () => {
+    await api.post('/auth/logout');
+    await refreshUser();
+    router.push('/login');
+  };
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <Link href={user ? '/' : '/explore'} className="brand">
+          <span className="brand-logo">Py</span>
+          {settings.siteName}
+        </Link>
+        <nav className="nav">
+          {nav.filter((n) => !n.auth || user).map((n) => (
+            <Link key={n.href} href={n.href} className={isActive(n.href) ? 'active' : ''}>
+              {n.icon}
+              {n.label}
+            </Link>
+          ))}
+          {user && (
+            <>
+              <div className="nav-section">{t('Personal')}</div>
+              <Link href="/notifications" className={isActive('/notifications') ? 'active' : ''}>
+                <Bell size={17} />
+                {t('Notifications')}
+                {unread > 0 && <span className="count">{unread}</span>}
+              </Link>
+              <Link href="/invitations" className={isActive('/invitations') ? 'active' : ''}>
+                <Mail size={17} />
+                {t('Invitations')}
+              </Link>
+              <Link href="/settings" className={isActive('/settings') ? 'active' : ''}>
+                <Settings size={17} />
+                {t('Settings')}
+              </Link>
+            </>
+          )}
+          {user?.role === 'admin' && (
+            <>
+              <div className="nav-section">{t('Administration')}</div>
+              <Link href="/admin" className={isActive('/admin') ? 'active' : ''}>
+                <Shield size={17} />
+                {t('Admin console')}
+              </Link>
+            </>
+          )}
+        </nav>
+        <div className="sidebar-foot">
+          <BookOpen size={12} style={{ verticalAlign: -1 }} /> {t('Python {v} platform', { v: '3.12' })}
+        </div>
+      </aside>
+
+      <header className="topbar">
+        <form
+          className="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (search.trim()) router.push(`/explore?q=${encodeURIComponent(search.trim())}`);
+          }}
+        >
+          <Search size={15} />
+          <input placeholder={t('Search public projects…')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        </form>
+        <div className="spacer" />
+        <button className="btn ghost icon" onClick={toggleTheme} title={theme === 'dark' ? t('Light theme') : t('Dark theme')}>
+          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+        </button>
+        {user ? (
+          <>
+            <Link href="/notifications" className="btn ghost icon" style={{ position: 'relative' }} title={t('Notifications')}>
+              <Bell size={17} />
+              {unread > 0 && <span className="dot err" style={{ position: 'absolute', top: 6, right: 6 }} />}
+            </Link>
+            <Dropdown trigger={<button className="btn ghost" style={{ paddingLeft: 4 }}><Avatar name={user.username} /> {user.username}</button>}>
+              <Link href={`/u/${user.username}`}><UserRound size={15} /> {t('Profile')}</Link>
+              <Link href="/settings"><Settings size={15} /> {t('Settings')}</Link>
+              <div className="sep" />
+              <button onClick={logout} className="danger"><LogOut size={15} /> {t('Log out')}</button>
+            </Dropdown>
+          </>
+        ) : (
+          <>
+            <Link href="/login" className="btn">{t('Log in')}</Link>
+            {settings.registrationOpen && <Link href="/register" className="btn primary">{t('Sign up')}</Link>}
+          </>
+        )}
+      </header>
+
+      <main className="main">
+        {settings.announcement && <div className="announcement">{settings.announcement}</div>}
+        {children}
+      </main>
+    </div>
+  );
+}

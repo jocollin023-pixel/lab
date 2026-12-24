@@ -1,0 +1,128 @@
+'use client';
+import {
+  Activity, Boxes, Code2, Cpu, GitBranch, GitFork, GitPullRequest, Globe, Lock, MessagesSquare, NotebookPen, Settings, Star, TerminalSquare, Users,
+} from 'lucide-react';
+import Link from 'next/link';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { ActivityTab } from '@/components/project/ActivityTab';
+import { CodeTab } from '@/components/project/CodeTab';
+import { EnvTab } from '@/components/project/EnvTab';
+import { GitTab } from '@/components/project/GitTab';
+import { JobsTab } from '@/components/project/JobsTab';
+import { MembersTab } from '@/components/project/MembersTab';
+import { NotebooksTab } from '@/components/project/NotebooksTab';
+import { PullsTab } from '@/components/project/PullsTab';
+import { SettingsTab } from '@/components/project/SettingsTab';
+import { TerminalView } from '@/components/Terminal';
+import { Empty, LoadingPage, PromptModal, Tabs, UserLink } from '@/components/ui';
+import { api } from '@/lib/api';
+import { useAction, useApp } from '@/lib/app-context';
+
+type Tab = 'code' | 'notebooks' | 'terminal' | 'git' | 'pulls' | 'jobs' | 'environment' | 'activity' | 'members' | 'settings';
+
+function ProjectPage() {
+  const { id } = useParams<{ id: string }>();
+  const search = useSearchParams();
+  const router = useRouter();
+  const { t, user } = useApp();
+  const act = useAction();
+  const [project, setProject] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [tab, setTabState] = useState<Tab>((search?.get('tab') as Tab) || 'code');
+  const [openFile, setOpenFile] = useState<string | null>(search?.get('file') || null);
+  const [forking, setForking] = useState(false);
+  const [codeKey, setCodeKey] = useState(0);
+
+  const load = useCallback(() => api.get(`/projects/${id}`).then(setProject).catch((e) => setError(e.message)), [id]);
+  useEffect(() => { load(); }, [load]);
+
+  const setTab = (tb: Tab) => {
+    setTabState(tb);
+    const params = new URLSearchParams(window.location.search);
+    params.set('tab', tb);
+    params.delete('pr');
+    window.history.replaceState(null, '', `?${params.toString()}`);
+  };
+
+  if (error) return <div className="page"><div className="card"><Empty title={t('Project not available')}><p>{error}</p><Link href="/explore">{t('Explore public projects')}</Link></Empty></div></div>;
+  if (!project) return <LoadingPage />;
+
+  const role = project.myRole;
+  const member = ['owner', 'admin', 'editor', 'viewer'].includes(role) && user;
+  const isAdmin = ['owner', 'admin'].includes(role);
+
+  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+    { id: 'code', label: t('Code'), icon: <Code2 size={15} /> },
+    { id: 'notebooks', label: t('Notebooks'), icon: <NotebookPen size={15} /> },
+    ...(project.canExecute ? [{ id: 'terminal' as Tab, label: t('Terminal'), icon: <TerminalSquare size={15} /> }] : []),
+    { id: 'git', label: t('Git'), icon: <GitBranch size={15} /> },
+    { id: 'pulls', label: t('Pull requests'), icon: <GitPullRequest size={15} /> },
+    ...(member ? [{ id: 'jobs' as Tab, label: t('Jobs'), icon: <Cpu size={15} /> }, { id: 'environment' as Tab, label: t('Environment'), icon: <Boxes size={15} /> }] : []),
+    { id: 'activity', label: t('Activity'), icon: <Activity size={15} /> },
+    ...(member ? [{ id: 'members' as Tab, label: t('Sharing'), icon: <Users size={15} /> }] : []),
+    ...(isAdmin ? [{ id: 'settings' as Tab, label: t('Settings'), icon: <Settings size={15} /> }] : []),
+  ];
+
+  return (
+    <div className="page wide">
+      <div className="page-head" style={{ marginBottom: 8 }}>
+        {project.visibility === 'public' ? <Globe size={20} className="muted" /> : <Lock size={20} className="muted" />}
+        <div>
+          <h1>
+            <UserLink user={project.owner} /> <span className="muted">/</span> {project.name}
+            {project.archived && <span className="badge warn" style={{ marginLeft: 8 }}>{t('archived')}</span>}
+          </h1>
+          <div className="sub small">
+            {project.description || t('No description')}
+            {project.forkedFrom && <> · {t('forked from')} <Link href={`/projects/${project.forkedFrom.id}`}>{project.forkedFrom.name}</Link></>}
+          </div>
+        </div>
+        <div className="actions">
+          <span className="badge">{t(role || 'viewer')}</span>
+          {project.visibility === 'public' && <Link className="btn sm" href={`/forum/new?projectId=${project.id}`}><MessagesSquare size={14} /> {t('Discuss')}</Link>}
+          {user && (
+            <button className="btn sm" onClick={async () => { const r = await act(() => api.post(`/projects/${id}/star`)); if (r) setProject({ ...project, starred: r.starred, starCount: project.starCount + (r.starred ? 1 : -1) }); }}>
+              <Star size={14} fill={project.starred ? 'currentColor' : 'none'} /> {project.starCount}
+            </button>
+          )}
+          {user && (project.visibility === 'public' || member) && (
+            <button className="btn sm" onClick={() => setForking(true)}><GitFork size={14} /> {t('Fork')} · {project.forkCount}</button>
+          )}
+        </div>
+      </div>
+
+      <Tabs tabs={tabs} value={tab} onChange={setTab} />
+
+      {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} onOpenJupyter={() => setTab('notebooks')} />}
+      {tab === 'notebooks' && <NotebooksTab project={project} onOpenFile={(p) => { setOpenFile(p); setCodeKey((k) => k + 1); setTab('code'); }} />}
+      {tab === 'terminal' && <TerminalView projectId={project.id} />}
+      {tab === 'git' && <GitTab project={project} onChanged={() => setCodeKey((k) => k + 1)} />}
+      {tab === 'pulls' && <PullsTab project={project} initialPr={search?.get('pr') ? Number(search.get('pr')) : null} />}
+      {tab === 'jobs' && <JobsTab project={project} />}
+      {tab === 'environment' && <EnvTab project={project} />}
+      {tab === 'activity' && <ActivityTab project={project} />}
+      {tab === 'members' && <MembersTab project={project} />}
+      {tab === 'settings' && <SettingsTab project={project} onSaved={load} />}
+
+      {forking && (
+        <PromptModal
+          title={t('Fork project')}
+          label={t('Name of your copy')}
+          initial={project.name}
+          submitLabel={t('Fork')}
+          onClose={() => setForking(false)}
+          onSubmit={async (name) => {
+            setForking(false);
+            const p = await act(() => api.post(`/projects/${id}/fork`, { name }), t('Project forked'));
+            if (p) router.push(`/projects/${p.id}`);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function Page() {
+  return <Suspense><ProjectPage /></Suspense>;
+}

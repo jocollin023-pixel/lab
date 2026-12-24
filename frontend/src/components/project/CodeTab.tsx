@@ -1,0 +1,398 @@
+'use client';
+import {
+  Download, ExternalLink, FilePlus, FolderPlus, MessageSquare, Play, RefreshCw, Save, Square, Upload, X, Eye, Pencil, Send, Check, Briefcase,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, q } from '@/lib/api';
+import { useAction, useApp } from '@/lib/app-context';
+import { ago } from '@/lib/format';
+import { subscribe } from '@/lib/socket';
+import { CodeEditor } from '../CodeEditor';
+import { Markdown } from '../Markdown';
+import { NotebookView } from '../NotebookView';
+import { Avatar, Empty, Modal, PromptModal } from '../ui';
+import { Entry, FileTree, iconFor } from './FileTree';
+import { SubmitJobModal } from './JobsTab';
+
+interface OpenFile { path: string; content: string; saved: string; mtime?: number; binary?: boolean; kind: 'text' | 'image' | 'notebook' | 'binary'; nbEdit?: boolean }
+
+const IMG = /\.(png|jpe?g|gif|svg|webp)$/i;
+
+export function CodeTab({ project, initialFile, onOpenJupyter }: { project: any; initialFile?: string | null; onOpenJupyter: () => void }) {
+  const { t, lang, user } = useApp();
+  const act = useAction();
+  const pid = project.id;
+  const canEdit = ['owner', 'admin', 'editor'].includes(project.myRole) && !project.archived;
+  const canRun = project.canExecute && !project.archived;
+  const [files, setFiles] = useState<OpenFile[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [treeKey, setTreeKey] = useState(0);
+  const [prompt, setPrompt] = useState<null | { title: string; label: string; initial?: string; submit: (v: string) => void }>(null);
+  const [history, setHistory] = useState<string | null>(null);
+  const [showComments, setShowComments] = useState(false);
+  const [jobFor, setJobFor] = useState<string | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
+
+  // run state
+  const [run, setRun] = useState<{ id: string; path: string; exit: number | null; out: { stream: string; data: string }[] } | null>(null);
+  const [args, setArgs] = useState('');
+  const [stdin, setStdin] = useState('');
+  const [panelH, setPanelH] = useState(220);
+  const consoleRef = useRef<HTMLPreElement>(null);
+
+  const cur = files.find((f) => f.path === active) || null;
+  const dirty = (f: OpenFile) => f.kind !== 'image' && f.kind !== 'binary' && f.content !== f.saved;
+
+  const open = useCallback(async (path: string) => {
+    setActive(path);
+    if (files.some((f) => f.path === path)) return;
+    if (IMG.test(path)) {
+      setFiles((fs) => [...fs, { path, content: '', saved: '', kind: 'image' }]);
+      return;
+    }
+    const r = await act(() => api.get(`/projects/${pid}/files/content` + q({ path })));
+    if (!r) return;
+    const kind = r.binary ? 'binary' : path.endsWith('.ipynb') ? 'notebook' : 'text';
+    setFiles((fs) => (fs.some((f) => f.path === path) ? fs : [...fs, { path, content: r.content ?? '', saved: r.content ?? '', mtime: r.mtime, kind }]));
+  }, [files, pid, act]);
+
+  useEffect(() => {
+    if (initialFile) open(initialFile);
+    else if (!files.length) {
+      api.get(`/projects/${pid}/files`).then((list: Entry[]) => {
+        const first = list.find((e) => e.name === 'main.py') || list.find((e) => e.name.endsWith('.py')) || list.find((e) => e.name === 'README.md');
+        if (first) open(first.path);
+      }).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pid, initialFile]);
+
+  const close = (path: string) => {
+    const f = files.find((x) => x.path === path);
+    if (f && dirty(f) && !confirm(t('Discard unsaved changes to {f}?', { f: path }))) return;
+    const rest = files.filter((x) => x.path !== path);
+    setFiles(rest);
+    if (active === path) setActive(rest[rest.length - 1]?.path || null);
+  };
+
+  const save = useCallback(async (force = false) => {
+    if (!cur || !canEdit || !dirty(cur)) return;
+    try {
+      const r = await api.put(`/projects/${pid}/files/content`, { path: cur.path, content: cur.content, baseMtime: cur.mtime, force });
+      setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, saved: f.content, mtime: r.mtime } : f)));
+    } catch (e: any) {
+      if (String(e.message).startsWith('CONFLICT') && confirm(t('This file was changed by someone else since you opened it. Overwrite their changes?'))) return save(true);
+      alert(e.message);
+    }
+  }, [cur, canEdit, pid, t]);
+
+  const reload = async () => {
+    if (!cur) return;
+    const r = await act(() => api.get(`/projects/${pid}/files/content` + q({ path: cur.path })));
+    if (r) setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, content: r.content ?? '', saved: r.content ?? '', mtime: r.mtime } : f)));
+  };
+
+  const setContent = (v: string) => setFiles((fs) => fs.map((f) => (f.path === active ? { ...f, content: v } : f)));
+
+  /* ---------------- run ---------------- */
+  useEffect(() => {
+    if (!run?.id) return;
+    return subscribe('run:' + run.id, {
+      output: (d) => setRun((r) => (r ? { ...r, out: [...r.out, d] } : r)),
+      exit: (d) => setRun((r) => (r ? { ...r, exit: d.code, out: [...r.out, { stream: 'sys', data: `\n${t('Process finished with exit code {c}', { c: d.code })} (${(d.durationMs / 1000).toFixed(1)}s)\n` }] } : r)),
+    });
+  }, [run?.id, t]);
+
+  useEffect(() => {
+    consoleRef.current?.scrollTo(0, consoleRef.current.scrollHeight);
+  }, [run?.out.length]);
+
+  const startRun = useCallback(async () => {
+    if (!cur || !cur.path.endsWith('.py') || !canRun) return;
+    if (dirty(cur)) await save();
+    const r = await act(() => api.post(`/projects/${pid}/runs`, { path: cur.path, args }));
+    if (r) {
+      setRun({ id: r.id, path: r.path, exit: null, out: [{ stream: 'sys', data: `$ python ${r.path} ${args}\n` }] });
+      // fetch output emitted before the subscription was active
+      setTimeout(async () => {
+        const snap = await api.get(`/projects/${pid}/runs/${r.id}`).catch(() => null);
+        if (snap) setRun((cur) => cur && cur.id === r.id && cur.out.length <= 1 ? { ...cur, out: [cur.out[0], ...snap.output], exit: snap.exitCode ?? cur.exit } : cur);
+      }, 400);
+    }
+  }, [cur, canRun, save, act, pid, args]);
+
+  const sendStdin = async () => {
+    if (!run || run.exit !== null) return;
+    await act(() => api.post(`/projects/${pid}/runs/${run.id}/stdin`, { data: stdin + '\n' }));
+    setRun((r) => (r ? { ...r, out: [...r.out, { stream: 'stdin', data: stdin + '\n' }] } : r));
+    setStdin('');
+  };
+
+  /* ---------------- file actions ---------------- */
+  const refreshTree = () => setTreeKey((k) => k + 1);
+  const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
+
+  const onAction = async (action: string, e: Entry | null, dir = '') => {
+    if (action === 'newFile') {
+      setPrompt({ title: t('New file'), label: t('File name (e.g. analysis.py, data/notes.md, model.ipynb)'), submit: async (name) => {
+        setPrompt(null);
+        const path = join(dir, name);
+        const content = name.endsWith('.ipynb')
+          ? JSON.stringify({ cells: [], metadata: { kernelspec: { name: 'python3', display_name: 'Python 3', language: 'python' } }, nbformat: 4, nbformat_minor: 5 }, null, 1)
+          : '';
+        if (await act(() => api.put(`/projects/${pid}/files/content`, { path, content }))) { refreshTree(); open(path); }
+      } });
+    } else if (action === 'newFolder') {
+      setPrompt({ title: t('New folder'), label: t('Folder name'), submit: async (name) => {
+        setPrompt(null);
+        if (await act(() => api.post(`/projects/${pid}/files/mkdir`, { path: join(dir, name) }))) refreshTree();
+      } });
+    } else if (action === 'rename' && e) {
+      setPrompt({ title: t('Rename / move'), label: t('New path'), initial: e.path, submit: async (to) => {
+        setPrompt(null);
+        if (await act(() => api.post(`/projects/${pid}/files/rename`, { from: e.path, to }))) {
+          setFiles((fs) => fs.map((f) => (f.path === e.path ? { ...f, path: to } : f)));
+          if (active === e.path) setActive(to);
+          refreshTree();
+        }
+      } });
+    } else if (action === 'duplicate' && e) {
+      const dot = e.name.lastIndexOf('.');
+      const copyName = dot > 0 ? `${e.name.slice(0, dot)}_copy${e.name.slice(dot)}` : `${e.name}_copy`;
+      const to = e.path.slice(0, e.path.length - e.name.length) + copyName;
+      if (await act(() => api.post(`/projects/${pid}/files/copy`, { from: e.path, to }))) refreshTree();
+    } else if (action === 'delete' && e) {
+      if (!confirm(t('Delete {p}? This cannot be undone (unless it is committed to Git).', { p: e.path }))) return;
+      if (await act(() => api.del(`/projects/${pid}/files` + q({ path: e.path })))) {
+        setFiles((fs) => fs.filter((f) => !f.path.startsWith(e.path)));
+        refreshTree();
+      }
+    } else if (action === 'download' && e) {
+      window.open(e.type === 'dir' ? `/api/projects/${pid}/files/archive${q({ path: e.path })}` : `/api/projects/${pid}/files/raw${q({ path: e.path, download: 1 })}`);
+    } else if (action === 'history' && e) {
+      setHistory(e.path);
+    }
+  };
+
+  const uploadFiles = async (list: File[], dir: string) => {
+    const fd = new FormData();
+    list.forEach((f) => fd.append('files', f));
+    fd.append('paths', JSON.stringify(list.map((f: any) => f.webkitRelativePath || f.name)));
+    fd.append('dir', dir);
+    if (await act(() => api.upload(`/projects/${pid}/files/upload`, fd), t('Uploaded {n} file(s)', { n: list.length }))) refreshTree();
+  };
+
+  // Ctrl+S anywhere in the IDE
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [save]);
+
+  const startDrag = (e: React.MouseEvent) => {
+    const startY = e.clientY, startH = panelH;
+    const move = (ev: MouseEvent) => setPanelH(Math.max(80, Math.min(600, startH - (ev.clientY - startY))));
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+
+  const isPy = cur?.path.endsWith('.py');
+
+  return (
+    <>
+      <div className="ide">
+        <div className="ide-side">
+          <div className="ide-side-head">
+            <span>{t('Files')}</span>
+            {canEdit && <>
+              <button className="btn ghost sm icon" title={t('New file')} onClick={() => onAction('newFile', null, '')}><FilePlus size={14} /></button>
+              <button className="btn ghost sm icon" title={t('New folder')} onClick={() => onAction('newFolder', null, '')}><FolderPlus size={14} /></button>
+              <button className="btn ghost sm icon" title={t('Upload files')} onClick={() => uploadRef.current?.click()}><Upload size={14} /></button>
+            </>}
+            <button className="btn ghost sm icon" title={t('Refresh')} onClick={refreshTree}><RefreshCw size={14} /></button>
+            <button className="btn ghost sm icon" title={t('Download project')} onClick={() => window.open(`/api/projects/${pid}/files/archive`)}><Download size={14} /></button>
+            <input ref={uploadRef} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) uploadFiles(Array.from(e.target.files), ''); e.target.value = ''; }} />
+          </div>
+          <FileTree projectId={pid} selected={active} canEdit={canEdit} refreshKey={treeKey} onOpen={(e) => open(e.path)} onAction={onAction} onDropFiles={uploadFiles} />
+          {canEdit && <div className="muted small" style={{ padding: '6px 10px', borderTop: '1px solid var(--border)' }}>{t('Drop files here to upload')}</div>}
+        </div>
+
+        <div className="ide-main">
+          <div className="editor-tabs">
+            {files.map((f) => (
+              <div key={f.path} className={`editor-tab ${f.path === active ? 'active' : ''}`} onClick={() => setActive(f.path)} title={f.path}>
+                {iconFor(f.path.split('/').pop() || '')}
+                {f.path.split('/').pop()}
+                {dirty(f) ? <span className="dirty" /> : null}
+                <button className="x" onClick={(e) => { e.stopPropagation(); close(f.path); }}><X size={13} /></button>
+              </div>
+            ))}
+          </div>
+          {cur ? (
+            <>
+              <div className="editor-toolbar">
+                <span className="path">{cur.path}{!canEdit && ` · ${t('read-only')}`}</span>
+                {cur.kind === 'text' && canEdit && <button className="btn sm" disabled={!dirty(cur)} onClick={() => save()}><Save size={13} /> {t('Save')}</button>}
+                {cur.kind !== 'image' && <button className="btn sm ghost icon" title={t('Reload from disk')} onClick={reload}><RefreshCw size={13} /></button>}
+                {cur.kind === 'notebook' && canEdit && (
+                  <button className="btn sm" onClick={() => setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, nbEdit: !f.nbEdit } : f)))}>
+                    {cur.nbEdit ? <><Eye size={13} /> {t('View')}</> : <><Pencil size={13} /> {t('Edit cells')}</>}
+                  </button>
+                )}
+                {cur.kind === 'notebook' && cur.nbEdit && <button className="btn sm" disabled={!dirty(cur)} onClick={() => save()}><Save size={13} /> {t('Save')}</button>}
+                {cur.kind === 'notebook' && canRun && <button className="btn sm primary" onClick={onOpenJupyter}><ExternalLink size={13} /> {t('Open in JupyterLab')}</button>}
+                <button className="btn sm ghost" onClick={() => setShowComments((s) => !s)}><MessageSquare size={13} /> {t('Comments')}</button>
+                {isPy && canRun && (
+                  <>
+                    <input placeholder={t('arguments')} value={args} onChange={(e) => setArgs(e.target.value)} style={{ width: 160, height: 26, fontSize: 12 }} className="mono" />
+                    {run && run.exit === null && run.path === cur.path ? (
+                      <button className="btn sm danger" onClick={() => act(() => api.del(`/projects/${pid}/runs/${run.id}`))}><Square size={13} /> {t('Stop')}</button>
+                    ) : (
+                      <button className="btn sm ok" onClick={startRun} title="F5 / Shift+Enter"><Play size={13} /> {t('Run')}</button>
+                    )}
+                    <button className="btn sm" title={t('Submit as batch job')} onClick={() => setJobFor(cur.path)}><Briefcase size={13} /> {t('Job')}</button>
+                  </>
+                )}
+              </div>
+              <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+                <div className="split-v">
+                  <div className="editor-area">
+                    {cur.kind === 'text' && <CodeEditor path={cur.path} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
+                    {cur.kind === 'image' && <div className="image-preview"><img src={`/api/projects/${pid}/files/raw${q({ path: cur.path })}`} alt={cur.path} /></div>}
+                    {cur.kind === 'binary' && <Empty title={t('Binary file')}><a className="btn" href={`/api/projects/${pid}/files/raw${q({ path: cur.path, download: 1 })}`}><Download size={14} /> {t('Download')}</a></Empty>}
+                    {cur.kind === 'notebook' && (
+                      <div style={{ overflow: 'auto', height: '100%', padding: 16 }}>
+                        <NotebookView content={cur.content} editable={cur.nbEdit && canEdit} onChange={setContent} />
+                      </div>
+                    )}
+                  </div>
+                  {run && (
+                    <>
+                      <div className="resizer" onMouseDown={startDrag} />
+                      <div className="output-panel" style={{ height: panelH }}>
+                        <div className="head">
+                          <span>{t('Output')} — {run.path}</span>
+                          {run.exit === null ? <span className="badge info"><span className="dot info pulse" /> {t('running')}</span> : <span className={`badge ${run.exit === 0 ? 'ok' : 'err'}`}>{t('exit {c}', { c: run.exit })}</span>}
+                          <span className="grow" />
+                          <button className="btn ghost sm icon" onClick={() => setRun(null)}><X size={13} /></button>
+                        </div>
+                        <pre className="console" ref={consoleRef}>
+                          {run.out.map((o, i) => <span key={i} className={o.stream === 'stderr' ? 'stderr' : o.stream === 'sys' ? 'sys' : ''}>{o.data}</span>)}
+                        </pre>
+                        {run.exit === null && (
+                          <form className="stdin-row" onSubmit={(e) => { e.preventDefault(); sendStdin(); }}>
+                            <input placeholder={t('Send input to the program (stdin)…')} value={stdin} onChange={(e) => setStdin(e.target.value)} />
+                            <button className="btn sm"><Send size={13} /></button>
+                          </form>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+                {showComments && <CommentsPanel projectId={pid} path={cur.path} canModerate={canEdit} onClose={() => setShowComments(false)} />}
+              </div>
+            </>
+          ) : (
+            <Empty title={t('No file open')}>
+              <p>{t('Select a file in the tree, or create a new one.')}</p>
+            </Empty>
+          )}
+        </div>
+      </div>
+      {prompt && <PromptModal title={prompt.title} label={prompt.label} initial={prompt.initial} onSubmit={prompt.submit} onClose={() => setPrompt(null)} />}
+      {history && <HistoryModal projectId={pid} path={history} canEdit={canEdit} onClose={() => setHistory(null)} onRestored={() => { setHistory(null); setFiles((fs) => fs.filter((f) => f.path !== history)); open(history); }} />}
+      {jobFor && <SubmitJobModal projectId={pid} initialCommand={jobFor} onClose={() => setJobFor(null)} />}
+    </>
+  );
+}
+
+/** Comments on a file or notebook */
+function CommentsPanel({ projectId, path, canModerate, onClose }: { projectId: string; path: string; canModerate: boolean; onClose: () => void }) {
+  const { t, lang, user } = useApp();
+  const act = useAction();
+  const [items, setItems] = useState<any[]>([]);
+  const [text, setText] = useState('');
+  const load = useCallback(() => api.get(`/projects/${projectId}/comments` + q({ path })).then(setItems).catch(() => setItems([])), [projectId, path]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <div style={{ width: 300, borderLeft: '1px solid var(--border)', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div className="editor-toolbar"><b className="grow small">{t('Comments')}</b><button className="btn ghost sm icon" onClick={onClose}><X size={13} /></button></div>
+      <div style={{ flex: 1, overflow: 'auto', padding: 10 }}>
+        {items.length === 0 && <div className="muted small">{t('No comments yet.')}</div>}
+        {items.map((c) => (
+          <div key={c.id} className="card card-body" style={{ padding: 10, marginBottom: 8, opacity: c.resolved ? 0.6 : 1 }}>
+            <div className="row small"><Avatar name={c.user.username} /><b>{c.user.username}</b><span className="muted grow">{ago(c.createdAt, lang)}</span></div>
+            <div className="mt-s small"><Markdown>{c.body}</Markdown></div>
+            {user && (
+              <div className="row mt-s">
+                {(canModerate || c.userId === user.id) && <button className="btn sm ghost" onClick={async () => { await act(() => api.put(`/projects/${projectId}/comments/${c.id}`, { resolved: !c.resolved })); load(); }}><Check size={12} /> {c.resolved ? t('Reopen') : t('Resolve')}</button>}
+                {(canModerate || c.userId === user.id) && <button className="btn sm ghost danger" onClick={async () => { await act(() => api.del(`/projects/${projectId}/comments/${c.id}`)); load(); }}>{t('Delete')}</button>}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      {user && (
+        <form style={{ padding: 10, borderTop: '1px solid var(--border)' }} onSubmit={async (e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          if (await act(() => api.post(`/projects/${projectId}/comments`, { path, body: text }))) { setText(''); load(); }
+        }}>
+          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Add a comment… (@username to mention)')} style={{ minHeight: 60 }} />
+          <button className="btn sm primary mt-s" disabled={!text.trim()}>{t('Comment')}</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Version history of one file (git log --follow), view and restore old versions */
+function HistoryModal({ projectId, path, canEdit, onClose, onRestored }: { projectId: string; path: string; canEdit: boolean; onClose: () => void; onRestored: () => void }) {
+  const { t, lang } = useApp();
+  const act = useAction();
+  const [log, setLog] = useState<any[] | null>(null);
+  const [view, setView] = useState<{ hash: string; content: string } | null>(null);
+  useEffect(() => {
+    api.get(`/projects/${projectId}/git/log` + q({ path })).then(setLog).catch(() => setLog([]));
+  }, [projectId, path]);
+  const show = async (hash: string) => {
+    const r = await act(() => api.get(`/projects/${projectId}/git/file` + q({ ref: hash, path })));
+    if (r) setView({ hash, content: r.content });
+  };
+  return (
+    <Modal title={t('History of {p}', { p: path })} onClose={onClose} size="lg">
+      {!log ? <div className="center"><span className="spinner" /></div> : log.length === 0 ? (
+        <div className="muted">{t('This file has no committed versions yet. Commit it in the Git tab to start its history.')}</div>
+      ) : (
+        <div className="grid" style={{ gridTemplateColumns: '260px 1fr', gap: 12 }}>
+          <div className="list card" style={{ maxHeight: 460, overflow: 'auto' }}>
+            {log.map((c) => (
+              <a key={c.hash} className="list-item" style={{ cursor: 'pointer', background: view?.hash === c.hash ? 'var(--bg-active)' : undefined }} onClick={() => show(c.hash)}>
+                <div className="grow">
+                  <div className="small title ellipsis">{c.subject}</div>
+                  <div className="muted small"><span className="mono">{c.short}</span> · {c.author} · {ago(c.date, lang)}</div>
+                </div>
+              </a>
+            ))}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            {view ? (
+              <>
+                <div className="row mb">
+                  <span className="mono small grow">{view.hash.slice(0, 10)}</span>
+                  {canEdit && <button className="btn sm primary" onClick={async () => { if (await act(() => api.post(`/projects/${projectId}/git/restore`, { ref: view.hash, path }), t('Version restored'))) onRestored(); }}>{t('Restore this version')}</button>}
+                </div>
+                <div style={{ maxHeight: 420, overflow: 'auto' }}>
+                  {path.endsWith('.ipynb') ? <NotebookView content={view.content} /> : <pre>{view.content}</pre>}
+                </div>
+              </>
+            ) : <div className="muted small">{t('Select a version to view it.')}</div>}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}

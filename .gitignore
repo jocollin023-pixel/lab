@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Build output
+backend/dist/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+frontend/next-env.d.ts
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Runtime data (projects, jobs, workspaces, attachments)
+data/
+
+# Offline bundles (large; rebuilt with scripts/prepare-offline.sh)
+offline/npm-cache/
+offline/wheels/
+offline/node/
+offline/*.tgz
+
+# Logs and OS / editor files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/
