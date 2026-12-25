@@ -8,6 +8,10 @@ local machine or a Slurm cluster, sharing and forks, pull requests, a private pa
 It works with no internet connection. Every package and asset it uses is bundled or vendored. The UI has
 dark and light themes, and English or Russian; only an administrator can change the language.
 
+**Guides:** [docs/DEPLOY.md](docs/DEPLOY.md) (offline installation, nginx, sandbox, limits, GPUs, Slurm, backups,
+upgrades, troubleshooting) · [docs/DEVELOPER.md](docs/DEVELOPER.md) (architecture, code layout, conventions,
+testing, recipes).
+
 ```
 browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend  (NestJS, :4000) ─┬─ PostgreSQL
                         │                                                         ├─ Redis (optional)
@@ -29,11 +33,14 @@ browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend 
 | Notebooks | PyLab's own notebook editor (no JupyterLab): code, Markdown and raw cells, run cell / run all / interrupt / restart, kernel selection (including project `.venv` kernels), streamed output, images, sandboxed HTML (pandas tables), ANSI tracebacks, `input()`, Jupyter-style keyboard shortcuts, autosaved `.ipynb` files. Kernels run in a bare Jupyter server (`jupyter_server` + `ipykernel`) per user and project, reached through an authenticated proxy at `/jupyter/<id>/`. The server starts on the first run and stops when idle |
 | Environment | Per-project `.venv`, `requirements.txt` sync, installs from the private registry (pip points to py-node-hub automatically) |
 | Git | Status, staged diff, commit, log, commit view, branches, checkout, merge, remotes, push/pull, restore. Pull requests between branches and from forks, with diff, comments and merge |
-| Compute | `ComputeProvider` abstraction: **Local** (systemd-run cgroup scopes or prlimit) and **Slurm** (sbatch/squeue/sacct/scancel/sinfo). Admins set quotas per user |
+| Compute | `ComputeProvider` abstraction: **Local** (systemd-run cgroup scopes or prlimit) and **Slurm** (sbatch/squeue/sacct/scancel/sinfo) |
+| Resource grades | Three grades (Basic / Standard / Advanced). The admin sets each grade's CPU, RAM, GPUs, storage, concurrent jobs and kernels, and time limits. Totals are enforced over all of a user's running kernels and jobs, and storage over all their projects. Users see their usage on the **Resources** page and request an upgrade; admins approve or reject it (*Admin → Grades*), change grades directly, or set an individual quota |
+| GPUs | NVIDIA GPUs detected with nvidia-smi. Notebook kernels and jobs request N GPUs and get whole, unshared devices (`CUDA_VISIBLE_DEVICES`, device files inside the sandbox). On Slurm, `--gres=gpu:N`. *Admin → Monitoring* shows memory and utilisation |
+| Project chat | Real-time chat for each project's members: online list, typing indicator, `@mentions` (with notifications), links to the file being discussed, history, unread badge, message deletion |
 | Registry | Browse and search py-node-hub Python and npm repositories, package pages, install into a project, publish a built wheel with twine |
 | Forum | Categories, tags, Markdown posts and replies with attachments, links to public projects, voting, accepted answers, reputation, search, reports and moderation |
 | Notifications | Live over socket.io: invitations, mentions, job finished/failed, PRs, replies, announcements |
-| Admin | Users (roles, disable, reset password), quotas, usage, system settings (site name, **language**, registration, guest access, announcement), monitoring (compute nodes, running workspaces), storage, audit log with CSV export |
+| Admin | Users (roles, grades, disable, reset password), grades and upgrade requests, individual quotas, usage, system settings (site name, **language**, registration, guest access, announcement), monitoring (compute nodes, running workspaces), storage, audit log with CSV export |
 | Security | httpOnly JWT cookie, bcrypt, RBAC checks on every endpoint, path-traversal protection, rate limits, AES-GCM-encrypted secrets (hub tokens), audit trail. User code (terminal, scripts, jobs, notebook kernels, server-side git) runs in a bubblewrap sandbox that sees only its project; it gets no platform secrets in its environment |
 
 ## Repository layout
@@ -43,7 +50,8 @@ backend/    NestJS API (TypeORM/PostgreSQL, socket.io, Jupyter proxy, compute pr
   assets/job_runner.py   wrapper that runs every batch job and records status/logs
 frontend/   Next.js 14 app router UI (TypeScript, CodeMirror, xterm.js)
 deploy/     nginx and systemd units
-scripts/    gateway.mjs (dev single-origin proxy), smoke-test.mjs, prepare/install-offline.sh
+scripts/    gateway.mjs (dev single-origin proxy), smoke-test.mjs, check-i18n.cjs, prepare/install-offline.sh
+docs/       DEPLOY.md (operators), DEVELOPER.md (contributors)
 offline/    requirements-workspace.txt; filled by prepare-offline.sh (npm-cache, node, wheels; git-ignored)
 data/       runtime data in development (projects, jobs, workspaces; git-ignored)
 ```
@@ -145,7 +153,9 @@ See [backend/.env.example](backend/.env.example). The most important settings:
 | `SLURM_PARTITION`, `SLURM_WORKSPACE_PARTITION` | Partitions for batch jobs and notebook kernel servers |
 | `WORKSPACE_IDLE_MINUTES` | Idle kernel server shutdown |
 | `HUB_URL`, `HUB_PUBLIC_URL`, `HUB_SERVICE_TOKEN`, `HUB_PYTHON_REPO` | py-node-hub integration |
-| `REDIS_URL` | Shares real-time events across several API instances |
+| `GPU_SUPPORT`, `NVIDIA_SMI` | `auto` (detect NVIDIA GPUs) or `none`; path of nvidia-smi |
+| `SLURM_GPU_GRES` | GRES name for GPUs on Slurm (default `gpu`) |
+| `REDIS_URL` | Relays notifications and run output between API processes. Collaboration and chat state stays per instance, so run one API instance |
 
 ## Compute providers
 
@@ -205,7 +215,14 @@ The following are tested:
 - the notebook file model (round trip, stream merging, progress bars);
 - real-time collaboration: two-client server tests (merging, permissions, autosave, external changes, reconnect) and a
   two-browser test (live typing, cursors, presence, undo, notebook edits, shared outputs and one shared kernel);
+- resource grades: limits per grade, totals across kernels and jobs, storage limit, upgrade requests and admin decisions;
+- GPU allocation with simulated devices (local provider and Slurm `--gres`);
+- project chat: socket tests (membership, flood limit, mentions, deletion, presence) and a two-browser test;
+- the auto-hiding sidebar;
 - frontend type-checking and the production build.
+
+bubblewrap and GPUs were tested only with simulated command lines and devices. Verify them on your Linux host
+(see the checklist in [docs/DEVELOPER.md](docs/DEVELOPER.md#10-testing)).
 
 The py-node-hub integration must be checked against a running hub.
 
