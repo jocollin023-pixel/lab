@@ -364,18 +364,12 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 .post-row .num.answered b { color: var(--ok); }
 .post-row .title { font-weight: 600; font-size: 15px; color: var(--text); }
 .post-row .excerpt { color: var(--text-3); font-size: 13px; margin: 2px 0 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.vote { display: flex; flex-direction: column; align-items: center; align-self: flex-start; flex-shrink: 0; width: 38px; padding: 3px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); }
-.vote button { border: 0; background: transparent; width: 30px; height: 24px; border-radius: 6px; display: grid; place-items: center; cursor: pointer; color: var(--text-3); transition: background .12s, color .12s; }
-.vote button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.vote button.up.on { color: var(--accent); background: var(--accent-soft); }
-.vote button.down.on { color: var(--err); background: var(--err-soft); }
-.vote button:disabled { cursor: default; opacity: .35; }
-.vote .score { font-size: 13px; font-weight: 600; line-height: 22px; font-variant-numeric: tabular-nums; color: var(--text-2); }
-.vote .score.pos { color: var(--accent); }
-.vote .score.neg { color: var(--err); }
+.like { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+.like:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.like.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.like:disabled { cursor: default; opacity: .55; }
 .answer { display: flex; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--border); }
 .answer.accepted { background: linear-gradient(90deg, var(--ok-soft), transparent 40%); margin: 0 -16px; padding: 18px 16px; }
-.answer .accepted-mark { color: var(--ok); }
 .editor-tabs-md { display: flex; gap: 4px; margin-bottom: 6px; }
 
 /* ---------- misc ---------- */

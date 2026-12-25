@@ -1,5 +1,5 @@
 'use client';
-import { Award, MessagesSquare } from 'lucide-react';
+import { Award, MessagesSquare, ThumbsUp } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -46,7 +46,7 @@ export default function ProfilePage() {
           <div className="card list">
             {posts.length ? posts.map((p) => (
               <Link key={p.id} href={`/forum/${p.id}`} className="list-item">
-                <div className="grow"><div className="small title ellipsis">{p.title}</div><div className="muted small">{p.score} {t('votes')} · {ago(p.createdAt, lang)}</div></div>
+                <div className="grow"><div className="small title ellipsis">{p.title}</div><div className="muted small"><ThumbsUp size={11} style={{ verticalAlign: -1 }} /> {Math.max(0, p.score)} · {ago(p.createdAt, lang)}</div></div>
               </Link>
             )) : <div className="card-body muted small">{t('No posts yet.')}</div>}
           </div>

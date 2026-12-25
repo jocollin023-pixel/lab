@@ -1,5 +1,5 @@
 'use client';
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Flag, FolderGit2, Lock, Pencil, Pin, Trash2, Unlock, NotebookPen } from 'lucide-react';
+import { ArrowLeft, Check, Flag, FolderGit2, Lock, Pencil, Pin, ThumbsUp, Trash2, Unlock, NotebookPen } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -11,16 +11,15 @@ import { useAction, useApp } from '@/lib/app-context';
 import { ago } from '@/lib/format';
 import { PostForm } from '@/components/PostForm';
 
-function Vote({ score, mine, onVote, disabled }: { score: number; mine: number; onVote: (v: number) => void; disabled: boolean }) {
+function Like({ score, mine, onVote, disabled }: { score: number; mine: number; onVote: (v: number) => void; disabled: boolean }) {
   const { t } = useApp();
+  const on = mine === 1;
   return (
-    <div className="vote">
-      <button className={'up' + (mine === 1 ? ' on' : '')} disabled={disabled} title={t('Upvote')} aria-label={t('Upvote')}
-        onClick={() => onVote(mine === 1 ? 0 : 1)}><ChevronUp size={18} strokeWidth={2.25} /></button>
-      <span className={'score' + (score > 0 ? ' pos' : score < 0 ? ' neg' : '')}>{score}</span>
-      <button className={'down' + (mine === -1 ? ' on' : '')} disabled={disabled} title={t('Downvote')} aria-label={t('Downvote')}
-        onClick={() => onVote(mine === -1 ? 0 : -1)}><ChevronDown size={18} strokeWidth={2.25} /></button>
-    </div>
+    <button className={'like' + (on ? ' on' : '')} disabled={disabled} title={t('Like')} aria-label={t('Like')} aria-pressed={on}
+      onClick={() => onVote(on ? 0 : 1)}>
+      <ThumbsUp size={14} fill={on ? 'currentColor' : 'none'} />
+      <span>{Math.max(0, score)}</span>
+    </button>
   );
 }
 
@@ -78,7 +77,6 @@ export default function PostPage() {
           {post.deleted && <div className="alert err">{t('This discussion was removed.')}</div>}
 
           <div className="answer" style={{ borderTop: '1px solid var(--border)' }}>
-            <Vote score={post.score} mine={post.myVotes[post.id] || 0} onVote={(v) => vote('post', post.id, v)} disabled={!user || isAuthor} />
             <div className="grow" style={{ minWidth: 0 }}>
               <Markdown>{post.body}</Markdown>
               {post.project && (
@@ -91,6 +89,7 @@ export default function PostPage() {
                 </div>
               )}
               <div className="row small mt">
+                <Like score={post.score} mine={post.myVotes[post.id] || 0} onVote={(v) => vote('post', post.id, v)} disabled={!user || isAuthor || post.deleted} />
                 {user && (isAuthor || isAdmin) && <button className="btn sm ghost" onClick={() => setEditing(true)}><Pencil size={12} /> {t('Edit')}</button>}
                 {user && (isAuthor || isAdmin) && <button className="btn sm ghost danger" onClick={async () => { if (confirm(t('Delete this discussion?')) && await act(() => api.del(`/forum/posts/${id}`))) router.push('/forum'); }}><Trash2 size={12} /> {t('Delete')}</button>}
                 {isAdmin && <button className="btn sm ghost" onClick={async () => { if (await act(() => api.post(`/forum/posts/${id}/moderate`, { pinned: !post.pinned }))) load(); }}><Pin size={12} /> {post.pinned ? t('Unpin') : t('Pin')}</button>}
@@ -109,10 +108,6 @@ export default function PostPage() {
       <h3 className="mt">{t('{n} replies', { n: post.replies.filter((r: any) => !r.deleted).length })}</h3>
       {sortedReplies.map((r: any) => (
         <div key={r.id} id={`reply-${r.id}`} className={`answer ${r.id === post.acceptedReplyId ? 'accepted' : ''}`}>
-          <div className="col" style={{ alignItems: 'center', gap: 6 }}>
-            <Vote score={r.score} mine={post.myVotes[r.id] || 0} onVote={(v) => vote('reply', r.id, v)} disabled={!user || user.id === r.authorId || r.deleted} />
-            {r.id === post.acceptedReplyId && <Check size={26} className="accepted-mark" />}
-          </div>
           <div className="grow" style={{ minWidth: 0 }}>
             {r.deleted ? <span className="muted">{t('This reply was removed.')}</span> : editReply?.id === r.id ? (
               <>
@@ -121,6 +116,8 @@ export default function PostPage() {
               </>
             ) : <Markdown>{r.body}</Markdown>}
             <div className="row small mt-s muted">
+              {!r.deleted && <Like score={r.score} mine={post.myVotes[r.id] || 0} onVote={(v) => vote('reply', r.id, v)} disabled={!user || user.id === r.authorId} />}
+              {r.id === post.acceptedReplyId && <span className="badge ok"><Check size={12} /> {t('Accepted answer')}</span>}
               {!r.deleted && post.isQuestion && user && (isAuthor || isAdmin) && (
                 <button className="btn sm ghost" onClick={async () => { if (await act(() => api.post(`/forum/posts/${id}/accept`, { replyId: r.id === post.acceptedReplyId ? null : r.id }))) load(); }}>
                   <Check size={12} /> {r.id === post.acceptedReplyId ? t('Unaccept') : t('Accept answer')}

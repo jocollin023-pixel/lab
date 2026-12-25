@@ -1,5 +1,5 @@
 'use client';
-import { CheckCircle2, MessagesSquare, Pin, Plus, Lock } from 'lucide-react';
+import { CheckCircle2, MessagesSquare, Pin, Plus, Lock, ThumbsUp } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
@@ -62,7 +62,7 @@ function Forum() {
             <>
               {data.items.map((p: any) => (
                 <div key={p.id} className="post-row">
-                  <div className="num"><b>{p.score}</b>{t('votes')}</div>
+                  <div className="num" title={t('Like')}><b>{Math.max(0, p.score)}</b><ThumbsUp size={12} /></div>
                   <div className={`num ${p.acceptedReplyId ? 'answered' : ''}`}><b>{p.replyCount}</b>{p.acceptedReplyId ? <CheckCircle2 size={11} /> : null} {t('replies')}</div>
                   <div style={{ minWidth: 0 }}>
                     <Link href={`/forum/${p.id}`} className="title">
