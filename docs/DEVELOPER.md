@@ -168,6 +168,20 @@ Never build a path from user input with `path.join`. Use `safeJoin(root, rel)` f
 [common/util.ts](../backend/src/common/util.ts). It normalises the path, resolves symlinks with
 `realpath`, and refuses anything outside `root`, including dangling symlinks.
 
+### Notebook outputs and git
+
+Notebook outputs are never committed. Every git the platform runs (the Git page and the project terminal)
+gets a clean filter for `*.ipynb` through `GIT_CONFIG_*` environment variables
+([git/nbstrip.ts](../backend/src/git/nbstrip.ts)). The filter is
+[assets/nbstrip.py](../backend/assets/nbstrip.py): it clears outputs, execution counts and per-run cell
+metadata as git stages a notebook. The file on disk keeps its outputs. Nothing is written into the project,
+and a project can opt out per file with `-filter` in its `.gitattributes`.
+
+Git marks a notebook as modified when only its size changed, without consulting the filter. So
+`GitService.status()` re-adds notebooks whose filtered content equals the index. This stages nothing, so
+output-only changes do not appear on the Git page. Checking out or pulling a notebook writes the stored
+version, which has no outputs.
+
 ## 5. Frontend
 
 - Next.js 14 **app router**, client components (`'use client'`) almost everywhere. The API is the backend, so

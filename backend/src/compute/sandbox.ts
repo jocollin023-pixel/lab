@@ -2,6 +2,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { config } from '../config';
+import { NBSTRIP_FILES } from '../git/nbstrip';
 
 /**
  * Isolation of user code (terminal, script runs, jobs, notebook kernel servers).
@@ -109,7 +110,8 @@ function runtimeDirs(): string[] {
 function boxArgs(o: SandboxOptions, remote = false): string[] {
   const box: string[] = [...systemBinds(remote)];
   for (const d of runtimeDirs()) box.push('--ro-bind-try', d, d);
-  for (const p of o.ro || []) box.push('--ro-bind-try', p, p);
+  // the git filter that strips notebook outputs (see git/nbstrip.ts)
+  for (const p of [...NBSTRIP_FILES, ...(o.ro || [])]) box.push('--ro-bind-try', p, p);
   box.push('--proc', '/proc', '--dev', '/dev');
   // GPUs: only the devices given to this process (plus the driver's control nodes); CUDA also reads /sys
   for (const d of o.devices || []) box.push('--dev-bind-try', d, d);

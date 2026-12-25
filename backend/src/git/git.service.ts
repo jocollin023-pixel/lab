@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import { sandboxArgv, userEnv } from '../compute/sandbox';
+import { nbstripGitEnv } from './nbstrip';
 
 export interface GitResult {
   stdout: string;
@@ -40,7 +41,7 @@ export class GitService {
       const argv = sandboxArgv(['git', ...pre, ...args], { projectDir: cwd, ro: opts.read, rw: opts.write });
       const child = execFile(
         argv[0], argv.slice(1),
-        { cwd, maxBuffer: 64 * 1024 * 1024, env: userEnv({ GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }), timeout: 120_000 },
+        { cwd, maxBuffer: 64 * 1024 * 1024, env: userEnv({ ...nbstripGitEnv(), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }), timeout: 120_000 },
         (err: any, stdout, stderr) => {
           const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
           if (code !== 0 && !opts.allowFail) {
@@ -83,6 +84,17 @@ export class GitService {
       const entry = { index: p[0], worktree: p[1], path: p.slice(3) } as any;
       if (p[0] === 'R' || p[0] === 'C') entry.from = parts[++i];
       files.push(entry);
+    }
+    // A notebook whose only change is its outputs: git marks it modified as soon as its size changes, before the
+    // output-stripping filter is consulted (git/nbstrip.ts). If the filtered content equals the index, re-adding it
+    // stages nothing and only refreshes git's cached file info, so it no longer shows as modified.
+    for (const f of [...files]) {
+      if (f.worktree !== 'M' || !f.path.toLowerCase().endsWith('.ipynb')) continue;
+      const same = await this.run(cwd, ['diff', '--quiet', '--', f.path], { allowFail: true });
+      if (same.code !== 0) continue;
+      await this.run(cwd, ['add', '--', f.path], { allowFail: true });
+      if (f.index === ' ') files.splice(files.indexOf(f), 1);
+      else f.worktree = ' ';
     }
     const ab = await this.run(cwd, ['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], { allowFail: true });
     const [behind, ahead] = ab.code === 0 ? ab.stdout.trim().split(/\s+/).map(Number) : [0, 0];
