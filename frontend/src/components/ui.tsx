@@ -2,6 +2,7 @@
 import { X, Copy, Check, Inbox } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '@/lib/app-context';
 
 export function Spinner() {
@@ -77,6 +78,13 @@ export function StatusBadge({ status }: { status: string }) {
       {t(status)}
     </span>
   );
+}
+
+/** Render children in the application's top bar (next to the user menu) instead of in the page */
+export function TopbarPortal({ children }: { children: React.ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById('topbar-slot')); }, []);
+  return slot ? createPortal(children, slot) : null;
 }
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: React.ReactNode; count?: number }[]; value: T; onChange: (v: T) => void }) {

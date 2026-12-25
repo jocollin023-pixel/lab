@@ -16,7 +16,7 @@ import { NotebooksTab } from '@/components/project/NotebooksTab';
 import { PullsTab } from '@/components/project/PullsTab';
 import { SettingsTab } from '@/components/project/SettingsTab';
 import { TerminalView } from '@/components/Terminal';
-import { Empty, LoadingPage, PromptModal, Tabs, UserLink } from '@/components/ui';
+import { Empty, LoadingPage, PromptModal, Tabs, TopbarPortal, UserLink } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
 import { useProjectChat } from '@/lib/chat';
@@ -71,9 +71,10 @@ function ProjectPage() {
 
   return (
     <div className="page wide">
-      <div className="page-head" style={{ marginBottom: 8 }}>
-        {project.visibility === 'public' ? <Globe size={20} className="muted" /> : <Lock size={20} className="muted" />}
-        <div>
+      <TopbarPortal>
+      <div className="proj-bar">
+        {project.visibility === 'public' ? <Globe size={18} className="muted" /> : <Lock size={18} className="muted" />}
+        <div className="proj-bar-title">
           <h1>
             <UserLink user={project.owner} /> <span className="muted">/</span> {project.name}
             {project.archived && <span className="badge warn" style={{ marginLeft: 8 }}>{t('archived')}</span>}
@@ -83,7 +84,7 @@ function ProjectPage() {
             {project.forkedFrom && <> · {t('forked from')} <Link href={`/projects/${project.forkedFrom.id}`}>{project.forkedFrom.name}</Link></>}
           </div>
         </div>
-        <div className="actions">
+        <div className="proj-bar-actions">
           <span className="badge">{t(role || 'viewer')}</span>
           {chat && (
             <button className={`btn sm chat-toggle ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen((o) => !o)} title={t('Project chat')}>
@@ -104,7 +105,8 @@ function ProjectPage() {
         </div>
       </div>
 
-      <Tabs tabs={tabs} value={tab} onChange={setTab} />
+      <div className="proj-bar-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
+      </TopbarPortal>
 
       {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} onActiveFile={setActiveFile} />}
       {chat && chatOpen && (

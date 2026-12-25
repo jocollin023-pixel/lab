@@ -1,10 +1,10 @@
 'use client';
 import {
-  Bell, BookOpen, Boxes, Compass, Cpu, FolderGit2, Gauge, LayoutDashboard, LogOut, MessagesSquare, Moon, Pin, PinOff, Search, Settings, Shield, Sun, UserRound, Mail,
+  Bell, BookOpen, Boxes, Compass, Cpu, FolderGit2, Gauge, LayoutDashboard, LogOut, MessagesSquare, Moon, Pin, PinOff, Settings, Shield, Sun, UserRound, Mail,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
 import { Avatar, Dropdown, LoadingPage } from './ui';
@@ -15,10 +15,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { user, loading, settings, t, theme, toggleTheme, unread, refreshUser } = useApp();
   const path = usePathname() || '/';
   const router = useRouter();
-  const [search, setSearch] = useState('');
   // The sidebar is a slim icon rail that opens over the page on hover or keyboard focus; it can be pinned open
   const [pinned, setPinned] = useState(false);
   useEffect(() => { setPinned(localStorage.getItem('pylab.sidebarPinned') === '1'); }, []);
+  // Pages can add rows to the top bar (project tabs): publish its real height for full-height layouts
+  const topbarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = topbarRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--topbar-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [user, loading]);
   const togglePin = () => setPinned((p) => { localStorage.setItem('pylab.sidebarPinned', p ? '0' : '1'); return !p; });
 
   const isAuthPage = PUBLIC_PATHS.includes(path);
@@ -109,18 +117,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <header className="topbar">
-        <form
-          className="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (search.trim()) router.push(`/explore?q=${encodeURIComponent(search.trim())}`);
-          }}
-        >
-          <Search size={15} />
-          <input placeholder={t('Search public projects…')} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </form>
-        <div className="spacer" />
+      <header className="topbar" ref={topbarRef}>
+        {/* pages put their own header here (see TopbarPortal) */}
+        <div id="topbar-slot" className="topbar-slot" />
+        <div className="topbar-right">
         <button className="btn ghost icon" onClick={toggleTheme} title={theme === 'dark' ? t('Light theme') : t('Dark theme')}>
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
         </button>
@@ -143,6 +143,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             {settings.registrationOpen && <Link href="/register" className="btn primary">{t('Sign up')}</Link>}
           </>
         )}
+        </div>
       </header>
 
       <main className="main">
