@@ -1,6 +1,6 @@
 'use client';
 import {
-  Activity, Boxes, Code2, Cpu, GitBranch, GitFork, GitPullRequest, Globe, Lock, MessageCircle, MessagesSquare, NotebookPen, Settings, Star, TerminalSquare, Users,
+  Activity, Boxes, Code2, Cpu, GitBranch, GitFork, GitPullRequest, Globe, Lock, MessageCircle, MessagesSquare, Settings, Star, TerminalSquare, Users,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -12,7 +12,6 @@ import { EnvTab } from '@/components/project/EnvTab';
 import { GitTab } from '@/components/project/GitTab';
 import { JobsTab } from '@/components/project/JobsTab';
 import { MembersTab } from '@/components/project/MembersTab';
-import { NotebooksTab } from '@/components/project/NotebooksTab';
 import { PullsTab } from '@/components/project/PullsTab';
 import { SettingsTab } from '@/components/project/SettingsTab';
 import { TerminalView } from '@/components/Terminal';
@@ -21,7 +20,7 @@ import { api } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
 import { useProjectChat } from '@/lib/chat';
 
-type Tab = 'code' | 'notebooks' | 'terminal' | 'git' | 'pulls' | 'jobs' | 'environment' | 'activity' | 'members' | 'settings';
+type Tab = 'code' | 'terminal' | 'git' | 'pulls' | 'jobs' | 'environment' | 'activity' | 'members' | 'settings';
 
 function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -31,7 +30,8 @@ function ProjectPage() {
   const act = useAction();
   const [project, setProject] = useState<any>(null);
   const [error, setError] = useState('');
-  const [tab, setTabState] = useState<Tab>((search?.get('tab') as Tab) || 'code');
+  const TABS: Tab[] = ['code', 'terminal', 'git', 'pulls', 'jobs', 'environment', 'activity', 'members', 'settings'];
+  const [tab, setTabState] = useState<Tab>(() => { const q = search?.get('tab') as Tab; return TABS.includes(q) ? q : 'code'; });
   const [openFile, setOpenFile] = useState<string | null>(search?.get('file') || null);
   const [forking, setForking] = useState(false);
   const [codeKey, setCodeKey] = useState(0);
@@ -59,7 +59,6 @@ function ProjectPage() {
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: 'code', label: t('Code'), icon: <Code2 size={15} /> },
-    { id: 'notebooks', label: t('Notebooks'), icon: <NotebookPen size={15} /> },
     ...(project.canExecute ? [{ id: 'terminal' as Tab, label: t('Terminal'), icon: <TerminalSquare size={15} /> }] : []),
     { id: 'git', label: t('Git'), icon: <GitBranch size={15} /> },
     { id: 'pulls', label: t('Pull requests'), icon: <GitPullRequest size={15} /> },
@@ -84,6 +83,7 @@ function ProjectPage() {
             {project.forkedFrom && <> · {t('forked from')} <Link href={`/projects/${project.forkedFrom.id}`}>{project.forkedFrom.name}</Link></>}
           </div>
         </div>
+        <div className="proj-bar-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} iconOnly /></div>
         <div className="proj-bar-actions">
           <span className="badge">{t(role || 'viewer')}</span>
           {chat && (
@@ -105,7 +105,6 @@ function ProjectPage() {
         </div>
       </div>
 
-      <div className="proj-bar-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
       </TopbarPortal>
 
       {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} onActiveFile={setActiveFile} />}
@@ -118,7 +117,6 @@ function ProjectPage() {
           canModerate={isAdmin}
         />
       )}
-      {tab === 'notebooks' && <NotebooksTab project={project} onOpenFile={(p) => { setOpenFile(p); setCodeKey((k) => k + 1); setTab('code'); }} />}
       {tab === 'terminal' && <TerminalView projectId={project.id} />}
       {tab === 'git' && <GitTab project={project} onChanged={() => setCodeKey((k) => k + 1)} />}
       {tab === 'pulls' && <PullsTab project={project} initialPr={search?.get('pr') ? Number(search.get('pr')) : null} />}

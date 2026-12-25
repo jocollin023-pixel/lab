@@ -87,13 +87,14 @@ export function TopbarPortal({ children }: { children: React.ReactNode }) {
   return slot ? createPortal(children, slot) : null;
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: React.ReactNode; count?: number }[]; value: T; onChange: (v: T) => void }) {
+export function Tabs<T extends string>({ tabs, value, onChange, iconOnly }: { tabs: { id: T; label: string; icon?: React.ReactNode; count?: number }[]; value: T; onChange: (v: T) => void; iconOnly?: boolean }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className={`tabs${iconOnly ? ' icon-only' : ''}`} role="tablist">
       {tabs.map((tb) => (
-        <button key={tb.id} role="tab" className={value === tb.id ? 'active' : ''} onClick={() => onChange(tb.id)}>
+        <button key={tb.id} role="tab" aria-selected={value === tb.id} className={value === tb.id ? 'active' : ''} onClick={() => onChange(tb.id)}
+          title={iconOnly ? tb.label : undefined} aria-label={iconOnly ? tb.label : undefined}>
           {tb.icon}
-          {tb.label}
+          {!iconOnly && tb.label}
           {tb.count ? <span className="badge">{tb.count}</span> : null}
         </button>
       ))}

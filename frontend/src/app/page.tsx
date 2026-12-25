@@ -93,7 +93,7 @@ export default function Dashboard() {
           <div className="card-head"><h3>{t('Running kernel servers')}</h3></div>
           <div className="list">
             {d.workspaces?.length ? d.workspaces.map((w: any) => (
-              <Link key={w.id} href={`/projects/${w.project.id}?tab=notebooks`} className="list-item">
+              <Link key={w.id} href={`/projects/${w.project.id}`} className="list-item">
                 <StatusBadge status={w.status} />
                 <div className="grow ellipsis">{w.project.name}</div>
                 <span className="muted small">{w.cpu} CPU</span>
