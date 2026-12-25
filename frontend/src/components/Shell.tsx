@@ -130,7 +130,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <Bell size={17} />
               {unread > 0 && <span className="dot err" style={{ position: 'absolute', top: 6, right: 6 }} />}
             </Link>
-            <Dropdown trigger={<button className="btn ghost" style={{ paddingLeft: 4 }}><Avatar name={user.username} /> {user.username}</button>}>
+            <Dropdown trigger={<button className="btn ghost" style={{ paddingLeft: 4 }}><Avatar name={user.username} /> <span className="username">{user.username}</span></button>}>
               <Link href={`/u/${user.username}`}><UserRound size={15} /> {t('Profile')}</Link>
               <Link href="/settings"><Settings size={15} /> {t('Settings')}</Link>
               <div className="sep" />

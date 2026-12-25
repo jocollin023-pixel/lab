@@ -129,8 +129,13 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .proj-bar-title { flex: 0 1 auto; max-width: 320px; }
 .proj-bar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 /* icon tabs, in the same row; the active tab's underline sits on the top bar's border */
-.proj-bar-tabs { align-self: stretch; display: flex; min-width: 0; margin-left: 8px; }
-.proj-bar-tabs .tabs { border-bottom: 0; margin: 0 0 -1px; align-items: stretch; }
+.proj-bar-tabs { align-self: stretch; display: flex; flex-shrink: 0; margin-left: 8px; }
+.proj-bar-tabs .tabs { border-bottom: 0; margin: 0 0 -1px; align-items: stretch; overflow: visible; }
+.proj-bar-tabs .tabs button { flex-shrink: 0; }
+/* never scroll: on narrower windows drop the description, the role and the button texts first */
+@media (max-width: 1280px) { .proj-bar-title .sub, .proj-bar-actions .proj-role { display: none; } }
+@media (max-width: 1050px) { .topbar-right .btn .username { display: none; } }
+@media (max-width: 1150px) { .proj-bar-actions .btn-label { display: none; } .tabs.icon-only button { padding: 0 8px; } }
 .tabs.icon-only button { padding: 0 11px; }
 .tabs.icon-only button svg { width: 17px; height: 17px; }
 .main { overflow: auto; min-width: 0; }

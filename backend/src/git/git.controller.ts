@@ -244,7 +244,7 @@ export class GitController {
     this.svc.record(id, cu, 'pr.opened', `opened pull request #${pr.number}: ${pr.title}`);
     const admins = await this.svc.members.find({ where: [{ projectId: id, role: 'owner' }, { projectId: id, role: 'admin' }] });
     await this.notify.notifyMany(admins.map((m) => m.userId).filter((u) => u !== cu.id), {
-      type: 'pr.opened', title: `PR #${pr.number} opened in ${target.project.name}`, body: pr.title, link: `/projects/${id}?tab=pulls&pr=${pr.number}`,
+      type: 'pr.opened', title: `PR #${pr.number} opened in ${target.project.name}`, body: pr.title, link: `/projects/${id}?tab=git&pr=${pr.number}`,
     });
     return pr;
   }
@@ -293,10 +293,10 @@ export class GitController {
     if (pr.authorId !== cu.id) {
       await this.notify.notify(pr.authorId, {
         type: 'pr.review', title: `${cu.username} ${kind === 'approve' ? 'approved' : kind === 'request_changes' ? 'requested changes on' : 'commented on'} PR #${pr.number}`,
-        body: text.slice(0, 200), link: `/projects/${id}?tab=pulls&pr=${pr.number}`,
+        body: text.slice(0, 200), link: `/projects/${id}?tab=git&pr=${pr.number}`,
       });
     }
-    await this.notify.notifyMentions(text, cu.id, { type: 'mention', title: `${cu.username} mentioned you on PR #${pr.number}`, link: `/projects/${id}?tab=pulls&pr=${pr.number}` });
+    await this.notify.notifyMentions(text, cu.id, { type: 'mention', title: `${cu.username} mentioned you on PR #${pr.number}`, link: `/projects/${id}?tab=git&pr=${pr.number}` });
     return c;
   }
 
@@ -319,7 +319,7 @@ export class GitController {
     await this.prs.update(pr.id, { status: 'merged', mergedById: cu.id });
     this.svc.record(id, cu, 'pr.merged', `merged pull request #${pr.number}`);
     if (pr.authorId !== cu.id) {
-      await this.notify.notify(pr.authorId, { type: 'pr.merged', title: `PR #${pr.number} was merged`, body: pr.title, link: `/projects/${id}?tab=pulls&pr=${pr.number}` });
+      await this.notify.notify(pr.authorId, { type: 'pr.merged', title: `PR #${pr.number} was merged`, body: pr.title, link: `/projects/${id}?tab=git&pr=${pr.number}` });
     }
     return { ok: true };
   }

@@ -1,6 +1,6 @@
 'use client';
 import {
-  Activity, Boxes, Code2, Cpu, GitBranch, GitFork, GitPullRequest, Globe, Lock, MessageCircle, MessagesSquare, Settings, Star, TerminalSquare, Users,
+  Activity, Boxes, Code2, Cpu, GitBranch, GitFork, Globe, Lock, MessageCircle, MessagesSquare, Settings, Star, TerminalSquare, Users,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -9,10 +9,9 @@ import { ActivityTab } from '@/components/project/ActivityTab';
 import { ChatPanel } from '@/components/project/ChatPanel';
 import { CodeTab } from '@/components/project/CodeTab';
 import { EnvTab } from '@/components/project/EnvTab';
-import { GitTab } from '@/components/project/GitTab';
+import { GitTab, GitSection } from '@/components/project/GitTab';
 import { JobsTab } from '@/components/project/JobsTab';
 import { MembersTab } from '@/components/project/MembersTab';
-import { PullsTab } from '@/components/project/PullsTab';
 import { SettingsTab } from '@/components/project/SettingsTab';
 import { TerminalView } from '@/components/Terminal';
 import { Empty, LoadingPage, PromptModal, Tabs, TopbarPortal, UserLink } from '@/components/ui';
@@ -20,7 +19,7 @@ import { api } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
 import { useProjectChat } from '@/lib/chat';
 
-type Tab = 'code' | 'terminal' | 'git' | 'pulls' | 'jobs' | 'environment' | 'activity' | 'members' | 'settings';
+type Tab = 'code' | 'terminal' | 'git' | 'jobs' | 'environment' | 'activity' | 'members' | 'settings';
 
 function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -30,8 +29,10 @@ function ProjectPage() {
   const act = useAction();
   const [project, setProject] = useState<any>(null);
   const [error, setError] = useState('');
-  const TABS: Tab[] = ['code', 'terminal', 'git', 'pulls', 'jobs', 'environment', 'activity', 'members', 'settings'];
-  const [tab, setTabState] = useState<Tab>(() => { const q = search?.get('tab') as Tab; return TABS.includes(q) ? q : 'code'; });
+  const TABS: Tab[] = ['code', 'terminal', 'git', 'jobs', 'environment', 'activity', 'members', 'settings'];
+  // pull requests live in the Git tab (old links: ?tab=pulls&pr=N)
+  const [gitSection] = useState<GitSection | undefined>(() => (search?.get('tab') === 'pulls' || search?.get('pr') ? 'pulls' : undefined));
+  const [tab, setTabState] = useState<Tab>(() => { const q = search?.get('tab'); if (q === 'pulls') return 'git'; return TABS.includes(q as Tab) ? (q as Tab) : 'code'; });
   const [openFile, setOpenFile] = useState<string | null>(search?.get('file') || null);
   const [forking, setForking] = useState(false);
   const [codeKey, setCodeKey] = useState(0);
@@ -61,7 +62,6 @@ function ProjectPage() {
     { id: 'code', label: t('Code'), icon: <Code2 size={15} /> },
     ...(project.canExecute ? [{ id: 'terminal' as Tab, label: t('Terminal'), icon: <TerminalSquare size={15} /> }] : []),
     { id: 'git', label: t('Git'), icon: <GitBranch size={15} /> },
-    { id: 'pulls', label: t('Pull requests'), icon: <GitPullRequest size={15} /> },
     ...(member ? [{ id: 'jobs' as Tab, label: t('Jobs'), icon: <Cpu size={15} /> }, { id: 'environment' as Tab, label: t('Environment'), icon: <Boxes size={15} /> }] : []),
     { id: 'activity', label: t('Activity'), icon: <Activity size={15} /> },
     ...(member ? [{ id: 'members' as Tab, label: t('Sharing'), icon: <Users size={15} /> }] : []),
@@ -85,22 +85,22 @@ function ProjectPage() {
         </div>
         <div className="proj-bar-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} iconOnly /></div>
         <div className="proj-bar-actions">
-          <span className="badge">{t(role || 'viewer')}</span>
+          <span className="badge proj-role">{t(role || 'viewer')}</span>
           {chat && (
             <button className={`btn sm chat-toggle ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen((o) => !o)} title={t('Project chat')}>
-              <MessageCircle size={14} /> {t('Chat')}
+              <MessageCircle size={14} /> <span className="btn-label">{t('Chat')}</span>
               {chat.online.length > 1 && <span className="chat-online-count" title={chat.online.map((u) => u.username).join(', ')}>{chat.online.length}</span>}
               {chat.unread > 0 && !chatOpen && <span className="chat-unread">{chat.unread > 99 ? '99+' : chat.unread}</span>}
             </button>
           )}
-          {project.visibility === 'public' && <Link className="btn sm" href={`/forum/new?projectId=${project.id}`}><MessagesSquare size={14} /> {t('Discuss')}</Link>}
+          {project.visibility === 'public' && <Link className="btn sm" href={`/forum/new?projectId=${project.id}`}><MessagesSquare size={14} /> <span className="btn-label">{t('Discuss')}</span></Link>}
           {user && (
             <button className="btn sm" onClick={async () => { const r = await act(() => api.post(`/projects/${id}/star`)); if (r) setProject({ ...project, starred: r.starred, starCount: project.starCount + (r.starred ? 1 : -1) }); }}>
               <Star size={14} fill={project.starred ? 'currentColor' : 'none'} /> {project.starCount}
             </button>
           )}
           {user && (project.visibility === 'public' || member) && (
-            <button className="btn sm" onClick={() => setForking(true)}><GitFork size={14} /> {t('Fork')} · {project.forkCount}</button>
+            <button className="btn sm" onClick={() => setForking(true)} title={t('Fork')}><GitFork size={14} /> <span className="btn-label">{t('Fork')} · </span>{project.forkCount}</button>
           )}
         </div>
       </div>
@@ -118,8 +118,7 @@ function ProjectPage() {
         />
       )}
       {tab === 'terminal' && <TerminalView projectId={project.id} />}
-      {tab === 'git' && <GitTab project={project} onChanged={() => setCodeKey((k) => k + 1)} />}
-      {tab === 'pulls' && <PullsTab project={project} initialPr={search?.get('pr') ? Number(search.get('pr')) : null} />}
+      {tab === 'git' && <GitTab project={project} onChanged={() => setCodeKey((k) => k + 1)} initialSection={gitSection} initialPr={search?.get('pr') ? Number(search.get('pr')) : null} />}
       {tab === 'jobs' && <JobsTab project={project} />}
       {tab === 'environment' && <EnvTab project={project} />}
       {tab === 'activity' && <ActivityTab project={project} />}

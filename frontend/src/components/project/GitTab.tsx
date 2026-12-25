@@ -1,21 +1,24 @@
 'use client';
-import { ArrowDownToLine, ArrowUpFromLine, GitBranch, GitCommitHorizontal, GitMerge, History, Plus, RefreshCw, Trash2, Undo2, Globe } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, GitBranch, GitCommitHorizontal, GitMerge, History, Plus, RefreshCw, Trash2, Undo2, Globe, GitPullRequest } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, q } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
 import { ago } from '@/lib/format';
 import { DiffView } from '../DiffView';
 import { Empty, Modal, PromptModal, Tabs } from '../ui';
+import { PullsTab } from './PullsTab';
 
 const STATUS_LABEL: Record<string, string> = { M: 'modified', A: 'added', D: 'deleted', R: 'renamed', '?': 'untracked', U: 'conflict' };
 
-export function GitTab({ project, onChanged }: { project: any; onChanged?: () => void }) {
+export type GitSection = 'changes' | 'history' | 'branches' | 'remotes' | 'pulls';
+
+export function GitTab({ project, onChanged, initialSection, initialPr }: { project: any; onChanged?: () => void; initialSection?: GitSection; initialPr?: number | null }) {
   const { t } = useApp();
   const act = useAction();
   const pid = project.id;
   const canEdit = ['owner', 'admin', 'editor'].includes(project.myRole) && !project.archived;
   const isAdmin = ['owner', 'admin'].includes(project.myRole);
-  const [tab, setTab] = useState<'changes' | 'history' | 'branches' | 'remotes'>('changes');
+  const [tab, setTab] = useState<GitSection>(initialSection || 'changes');
   const [status, setStatus] = useState<any>(null);
 
   const loadStatus = useCallback(() => api.get(`/projects/${pid}/git/status`).then(setStatus).catch(() => setStatus({ initialized: false })), [pid]);
@@ -49,12 +52,14 @@ export function GitTab({ project, onChanged }: { project: any; onChanged?: () =>
           { id: 'history', label: t('History'), icon: <History size={14} /> },
           { id: 'branches', label: t('Branches'), icon: <GitBranch size={14} /> },
           ...(canEdit ? [{ id: 'remotes' as const, label: t('Remotes'), icon: <Globe size={14} /> }] : []),
+          { id: 'pulls', label: t('Pull requests'), icon: <GitPullRequest size={14} /> },
         ]}
       />
       {tab === 'changes' && <Changes pid={pid} status={status} canEdit={canEdit} reload={() => { loadStatus(); onChanged?.(); }} />}
       {tab === 'history' && <HistoryView pid={pid} branch={status.branch} />}
       {tab === 'branches' && <Branches pid={pid} canEdit={canEdit} isAdmin={isAdmin} defaultBranch={project.defaultBranch} reload={() => { loadStatus(); onChanged?.(); }} />}
       {tab === 'remotes' && <Remotes pid={pid} branch={status.branch} isAdmin={isAdmin} reload={loadStatus} />}
+      {tab === 'pulls' && <PullsTab project={project} initialPr={initialPr} />}
     </div>
   );
 }
