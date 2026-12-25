@@ -12,6 +12,7 @@ import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { useApp } from '@/lib/app-context';
+import { sharedTextExtensions } from '@/lib/cm-collab';
 import { langOf } from '@/lib/format';
 
 export interface CollabBinding { ytext: Y.Text; awareness: Awareness }
@@ -49,7 +50,7 @@ export function CodeEditor({ path, value, onChange, readOnly, onSave, onRun, col
     if (ytext && awareness) {
       // undo/redo only your own changes, never a collaborator's
       const undoManager = new Y.UndoManager(ytext);
-      ext.push(yCollab(ytext, awareness, { undoManager }), keymap.of(yUndoManagerKeymap));
+      ext.push(sharedTextExtensions, yCollab(ytext, awareness, { undoManager }), keymap.of(yUndoManagerKeymap));
     }
     return ext;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,6 +70,8 @@ export function CodeEditor({ path, value, onChange, readOnly, onSave, onRun, col
         closeBrackets: true, indentOnInput: true, tabSize: 4,
         // the shared document has its own undo history
         history: !ytext, historyKeymap: !ytext,
+        // shared text: its own special-character set (see sharedTextExtensions)
+        highlightSpecialChars: !ytext,
       }}
       style={{ height: '100%' }}
     />

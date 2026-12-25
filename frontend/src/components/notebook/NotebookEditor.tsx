@@ -14,6 +14,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
+import { sharedTextExtensions } from '@/lib/cm-collab';
 import { CollabDoc, Peer, useCollab } from '@/lib/collab';
 import { KernelClient, KernelSpec, KernelStatus } from '@/lib/kernel';
 
@@ -569,6 +570,7 @@ const CellView = memo(function CellView({
       cell.type === 'code' ? python() : cell.type === 'markdown' ? markdown() : [],
       EditorView.lineWrapping,
       // shared text, collaborators' cursors, undo of your own changes only
+      sharedTextExtensions,
       yCollab(cell.ytext, awareness, { undoManager: new Y.UndoManager(cell.ytext) }),
       keymap.of(yUndoManagerKeymap),
       Prec.highest(keymap.of([
@@ -584,6 +586,11 @@ const CellView = memo(function CellView({
       ])),
     ];
   }, [cell.id, cell.type, cell.ytext, awareness, h]);
+
+  // CodeMirror's starting text, taken when the editor is created; afterwards the binding keeps it in step.
+  // (A value that changes on every render makes CodeMirror replace its whole text, as a user edit.)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const initialText = useMemo(() => cell.ytext.toString(), [cell.ytext, editing]);
 
   const busy = run || (remoteRun ? 'running' : undefined);
   const prompt = cell.type !== 'code' ? '' : busy === 'running' ? '[*]' : busy === 'queued' ? '[ ]' : `[${cell.count ?? ' '}]`;
@@ -611,13 +618,13 @@ const CellView = memo(function CellView({
           <div className="nbe-src">
             <CodeMirror
               ref={cm}
-              value={cell.ytext.toString()}
+              value={initialText}
               theme={dark ? oneDark : 'light'}
               extensions={extensions}
               readOnly={readOnly}
               editable={!readOnly}
               placeholder={cell.type === 'markdown' ? t('Markdown text… (Shift+Enter to render)') : ''}
-              basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, autocompletion: true, bracketMatching: true, closeBrackets: true, indentOnInput: true, tabSize: 4, history: false, historyKeymap: false }}
+              basicSetup={{ highlightSpecialChars: false, lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, autocompletion: true, bracketMatching: true, closeBrackets: true, indentOnInput: true, tabSize: 4, history: false, historyKeymap: false }}
             />
           </div>
         ) : (
