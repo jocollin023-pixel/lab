@@ -92,6 +92,12 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     for (const key of [...(client.data.docs?.keys() || [])]) this.leave(client, key);
   }
 
+  /** Tell everyone with a document open about something (e.g. the notebook's shared kernel changed) */
+  notify(projectId: string, rel: string, event: string, data: any) {
+    const key = `${projectId}:${rel}`;
+    this.ns?.to(room(key)).emit(event, { key, ...data });
+  }
+
   /* ---------------- membership ---------------- */
 
   private async join(client: Socket, msg: any) {

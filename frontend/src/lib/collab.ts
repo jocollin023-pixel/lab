@@ -49,6 +49,7 @@ export class CollabDoc {
 
   private socket: Socket;
   private listeners = new Set<() => void>();
+  private kernelListeners = new Set<(k: any) => void>();
   private cleanups: (() => void)[] = [];
   private joined = false;
   private destroyed = false;
@@ -68,6 +69,7 @@ export class CollabDoc {
     on('saved', ({ key }) => { if (key === this.key && this.saveState !== 'saved') { this.saveState = 'saved'; this.emit(); } });
     on('gone', ({ key }) => { if (key === this.key) { this.joined = false; this.setStatus('gone'); } });
     on('collab:error', (d) => { if (!d?.key || d.key === this.key) { this.error = d.message; this.emit(); } });
+    on('kernel', ({ key, kernel }) => { if (key === this.key) this.kernelListeners.forEach((fn) => fn(kernel)); });
     on('connect', () => this.join());
     on('disconnect', () => { this.joined = false; if (this.status === 'synced') this.setStatus('offline'); });
 
@@ -157,6 +159,12 @@ export class CollabDoc {
     return () => { this.listeners.delete(fn); };
   }
 
+  /** notebook: the shared kernel was started, switched or stopped (null) by someone */
+  onKernel(fn: (kernel: any) => void) {
+    this.kernelListeners.add(fn);
+    return () => { this.kernelListeners.delete(fn); };
+  }
+
   /** changes whenever anything observable changed (for React) */
   get snapshotVersion() { return this.version; }
 
@@ -178,6 +186,7 @@ export class CollabDoc {
     this.awareness.destroy();
     this.doc.destroy();
     this.listeners.clear();
+    this.kernelListeners.clear();
   }
 }
 

@@ -461,3 +461,4 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 .nbe-cell.peer::before { background: var(--peer); }
 .nbe-peers { display: flex; justify-content: flex-end; gap: 4px; margin: -2px 0 3px; }
 .nbe-peer { font-size: 10.5px; font-weight: 600; color: #fff; padding: 0 6px; border-radius: 8px; line-height: 16px; }
+.nbe-host { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

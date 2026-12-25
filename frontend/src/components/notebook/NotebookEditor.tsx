@@ -6,7 +6,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { oneDark } from '@codemirror/theme-one-dark';
 import CodeMirror, { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import {
-  ArrowDown, ArrowUp, ChevronsRight, Code2, Eraser, Play, Plus, Power, RotateCcw, Square, Trash2, Type, Undo2,
+  ArrowDown, ArrowUp, ChevronsRight, Code2, Eraser, Play, Plus, Power, RotateCcw, Square, Trash2, Type, Undo2, Users,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
@@ -16,6 +16,8 @@ import { api } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
 import { CollabDoc, Peer, useCollab } from '@/lib/collab';
 import { KernelClient, KernelSpec, KernelStatus } from '@/lib/kernel';
+
+interface SharedKernel { workspaceId: string; sessionId: string; kernelId: string; kernelName: string; hostId: string; hostName: string }
 import { applyOutput, CellType, newCellId } from '@/lib/notebook';
 import { Markdown } from '../Markdown';
 import { Outputs } from './Outputs';
@@ -126,45 +128,72 @@ export function NotebookEditor({ project, path, collab, canRun }: Props) {
   useEffect(() => { collab.setPresence('running', Object.keys(running)); }, [collab, running]);
 
   // ---------- kernel ----------
-  const [ws, setWs] = useState<any>(null);
+  // One kernel per notebook, shared by everyone: it runs in the kernel server of whoever started it first
+  // and everybody connects to it, so variables, imports and execution counts are common to all.
   const [kernel, setKernel] = useState<KernelClient | null>(null);
+  const [shared, setShared] = useState<SharedKernel | null>(null);
   const [status, setStatus] = useState<KernelStatus>('disconnected');
   const [specs, setSpecs] = useState<KernelSpec[]>([]);
   const [kernelError, setKernelError] = useState('');
   const kernelRef = useRef<KernelClient | null>(null);
   const startPromise = useRef<Promise<KernelClient | null> | null>(null);
+  const kernelApi = `/projects/${project.id}/notebook-kernel`;
 
   const loadWs = useCallback(async () => {
     const r = await api.get(`/workspaces?projectId=${project.id}`).catch(() => null);
-    setWs(r?.mine || null);
     return r?.mine || null;
   }, [project.id]);
 
-  const connect = useCallback(async (w: any): Promise<KernelClient | null> => {
-    kernelRef.current?.dispose();
-    const k = new KernelClient(w.id, path);
-    kernelRef.current = k;
-    setKernel(k);
-    k.onStatus(setStatus);
-    try {
-      const sp = await k.kernelSpecs();
-      setSpecs(sp.specs);
-      const wanted = meta.get('metadata')?.kernelspec?.name;
-      await k.start(sp.specs.some((s) => s.name === wanted) ? wanted : sp.default);
-      setKernelError('');
-      return k;
-    } catch (e: any) {
-      setKernelError(String(e.message || e));
+  /** Connect to the notebook's shared kernel (null: there is none any more) */
+  const attach = useCallback((info: SharedKernel | null): KernelClient | null => {
+    const cur = kernelRef.current;
+    if (!info) {
+      cur?.dispose();
+      kernelRef.current = null;
+      setKernel(null);
+      setShared(null);
+      setStatus('disconnected');
+      setRunning({});
+      setInputReq(null);
       return null;
     }
-  }, [path, meta]);
+    setShared(info);
+    if (cur && cur.workspaceId === info.workspaceId && cur.kernelId === info.kernelId) {
+      cur.kernelName = info.kernelName;
+      if (!cur.connected && cur.status === 'disconnected') cur.attach(info); // the connection had given up
+      return cur;
+    }
+    cur?.dispose();
+    const k = new KernelClient(info.workspaceId, path);
+    kernelRef.current = k;
+    setKernel(k);
+    setRunning({});
+    setInputReq(null);
+    k.onStatus(setStatus);
+    k.attach(info);
+    k.kernelSpecs().then((sp) => { if (kernelRef.current === k) setSpecs(sp.specs); }).catch(() => undefined);
+    setKernelError('');
+    return k;
+  }, [path]);
+
+  const findShared = useCallback(async (): Promise<SharedKernel | null> => {
+    const r = await api.get(`${kernelApi}?path=${encodeURIComponent(path)}`);
+    return r?.kernel || null;
+  }, [kernelApi, path]);
 
   useEffect(() => {
     if (!canRun) return;
     let alive = true;
-    loadWs().then((w) => { if (alive && w?.status === 'running') connect(w); });
-    return () => { alive = false; kernelRef.current?.dispose(); kernelRef.current = null; };
-  }, [canRun, loadWs, connect]);
+    findShared().then((info) => { if (alive && info) attach(info); }).catch(() => undefined);
+    // someone started, switched or stopped the kernel (or its server went away)
+    const off = collab.onKernel((info) => { if (alive) attach(info); });
+    return () => { alive = false; off(); kernelRef.current?.dispose(); kernelRef.current = null; };
+  }, [canRun, findShared, attach, collab]);
+
+  const waitConnected = async (c: KernelClient | null) => {
+    for (let i = 0; c && i < 50 && !c.connected; i++) await new Promise((r) => setTimeout(r, 100));
+    return c?.connected ? c : null;
+  };
 
   const ensureKernel = useCallback(async (): Promise<KernelClient | null> => {
     const k = kernelRef.current;
@@ -173,27 +202,34 @@ export function NotebookEditor({ project, path, collab, canRun }: Props) {
     const p = (async () => {
       setKernelError('');
       setStatus('starting');
-      let w = await loadWs();
-      if (!w || !['running', 'starting'].includes(w.status)) {
-        try {
+      try {
+        // somebody already runs this notebook: join their kernel
+        const existing = await findShared();
+        if (existing) return await waitConnected(attach(existing));
+        // otherwise start it in my own kernel server
+        let w = await loadWs();
+        if (!w || !['running', 'starting'].includes(w.status)) {
           w = await api.post('/workspaces', { projectId: project.id, cpu: project.resources?.cpu, memoryMb: project.resources?.memoryMb });
-        } catch (e: any) { setKernelError(e.message); setStatus('disconnected'); return null; }
+        }
+        const deadline = Date.now() + 180_000;
+        while (w && w.status !== 'running' && Date.now() < deadline) {
+          if (w.status === 'error' || w.status === 'stopped') throw new Error(w.message || t('The kernel server failed to start.'));
+          await new Promise((r) => setTimeout(r, 1500));
+          w = await loadWs();
+        }
+        if (!w || w.status !== 'running') throw new Error(t('The kernel server did not start in time.'));
+        // the server answers with the kernel to use: mine, or one a collaborator started meanwhile
+        const r = await api.post(kernelApi, { path, workspaceId: w.id, kernelName: meta.get('metadata')?.kernelspec?.name });
+        return await waitConnected(attach(r.kernel));
+      } catch (e: any) {
+        setKernelError(String(e.message || e));
+        if (!kernelRef.current) setStatus('disconnected');
+        return null;
       }
-      const deadline = Date.now() + 180_000;
-      while (w && w.status !== 'running' && Date.now() < deadline) {
-        if (w.status === 'error' || w.status === 'stopped') { setKernelError(w.message || t('The kernel server failed to start.')); setStatus('disconnected'); return null; }
-        await new Promise((r) => setTimeout(r, 1500));
-        w = await loadWs();
-      }
-      if (!w || w.status !== 'running') { setKernelError(t('The kernel server did not start in time.')); setStatus('disconnected'); return null; }
-      const c = await connect(w);
-      if (!c) return null;
-      for (let i = 0; i < 50 && !c.connected; i++) await new Promise((r) => setTimeout(r, 100));
-      return c.connected ? c : null;
     })();
     startPromise.current = p;
     try { return await p; } finally { startPromise.current = null; }
-  }, [loadWs, connect, project, t]);
+  }, [loadWs, findShared, attach, kernelApi, path, meta, project, t]);
 
   // ---------- execution ----------
   const execute = useCallback(async (ids: string[]) => {
@@ -307,23 +343,23 @@ export function NotebookEditor({ project, path, collab, canRun }: Props) {
 
   const interrupt = () => kernel?.interrupt().catch((e) => setKernelError(e.message));
   const restart = async () => {
-    if (!kernel || !confirm(t('Restart the kernel? All variables in memory will be lost.'))) return;
+    if (!kernel || !confirm(t('Restart the kernel? All variables in memory will be lost, for everyone working on this notebook.'))) return;
     setRunning({});
     setInputReq(null);
     await kernel.restart().catch((e) => setKernelError(e.message));
   };
   const stopKernel = async () => {
-    if (!kernel) return;
-    setRunning({});
-    setInputReq(null);
-    await kernel.shutdown();
-    setKernel(null);
-    kernelRef.current = null;
+    if (!kernel || !confirm(t('Stop the kernel? It is shared: everyone working on this notebook loses its variables.'))) return;
+    await api.del(`${kernelApi}?path=${encodeURIComponent(path)}`).catch((e) => setKernelError(e.message));
+    attach(null);
   };
   const changeKernel = async (name: string) => {
     if (!kernel) return;
     setRunning({});
-    await kernel.changeKernel(name).catch((e) => setKernelError(e.message));
+    try {
+      const r = await api.put(kernelApi, { path, kernelName: name });
+      attach(r.kernel);
+    } catch (e: any) { setKernelError(e.message); }
     const s = specs.find((x) => x.name === name);
     if (s && canEdit) meta.set('metadata', { ...(meta.get('metadata') || {}), kernelspec: { name: s.name, display_name: s.display_name, language: s.language } });
   };
@@ -434,15 +470,19 @@ export function NotebookEditor({ project, path, collab, canRun }: Props) {
               </select>
             )}
             {kernel && specs.length <= 1 && <span className="small muted">{specs[0]?.display_name || kernel.kernelName}</span>}
+            {shared && (
+              <span className="nbe-host small muted" title={t('Everyone working on this notebook uses this kernel: variables and outputs are shared.')}>
+                <Users size={13} /> {shared.hostId === collab.you?.id ? t('Shared kernel · yours') : t('Shared kernel · {name}', { name: shared.hostName })}
+              </span>
+            )}
             <span className={`nbe-status ${statusCls}`} title={kernelError || undefined}><span className={`dot ${statusCls} ${status === 'busy' || status === 'starting' ? 'pulse' : ''}`} />{statusLabel[status]}</span>
             {kernel && status !== 'disconnected'
               ? <button className="btn sm ghost icon" title={t('Stop kernel')} onClick={stopKernel}><Power size={14} /></button>
-              : <button className="btn sm" onClick={() => ensureKernel()} disabled={status === 'starting'}><Power size={13} /> {ws?.status === 'running' ? t('Connect') : t('Start kernel')}</button>}
+              : <button className="btn sm" onClick={() => ensureKernel()} disabled={status === 'starting'}><Power size={13} /> {t('Start kernel')}</button>}
           </>
         )}
       </div>
       {kernelError && <div className="alert err nbe-alert">{kernelError}</div>}
-      {canRun && peers.length > 0 && <div className="nbe-note small muted">{t('Each person runs cells on their own kernel; outputs are shared with everyone.')}</div>}
 
       <div className="nbe-cells" ref={containerRef} tabIndex={0} onKeyDown={onKeyDown}>
         {cells.map((c, i) => (

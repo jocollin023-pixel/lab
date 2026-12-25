@@ -106,6 +106,17 @@ export class KernelClient {
     this.connect();
   }
 
+  /** Connect to a kernel that is already running (the notebook's shared kernel) */
+  attach(k: { sessionId: string; kernelId: string; kernelName: string }) {
+    this.disposed = false;
+    this.failures = 0;
+    this.sessionId = k.sessionId;
+    this.kernelId = k.kernelId;
+    this.kernelName = k.kernelName;
+    this.setStatus('connecting');
+    this.connect();
+  }
+
   private connect() {
     clearTimeout(this.reconnectTimer);
     this.ws?.close();
