@@ -74,7 +74,7 @@ export class SlurmProvider implements ComputeProvider {
     const script = path.join(spec.jobDir, 'job.sbatch');
     const argv = [config.compute.python, RUNNER, '--dir', spec.jobDir, '--cwd', spec.projectDir, '--', ...spec.argv];
     const lines = [
-      ...this.header(`pylab-${spec.jobId.slice(0, 8)}`, spec, spec.timeLimitMin, path.join(spec.jobDir, 'slurm.log'), spec.partition || config.compute.slurmPartition),
+      ...this.header(`labx-${spec.jobId.slice(0, 8)}`, spec, spec.timeLimitMin, path.join(spec.jobDir, 'slurm.log'), spec.partition || config.compute.slurmPartition),
       ...this.envLines(spec.env),
       ...sandboxScript(argv.map(q).join(' '),
         { projectDir: spec.projectDir, rw: [spec.jobDir], ro: [RUNNER], gpus: (spec.gpus || 0) > 0 }, this.prefix(spec)),
@@ -126,7 +126,7 @@ export class SlurmProvider implements ComputeProvider {
     const script = path.join(spec.workspaceDir, 'workspace.sbatch');
     const args = jupyterArgs(spec, '0.0.0.0', '$PORT').map((a) => (a.includes('$PORT') ? `"${a}"` : q(a)));
     const lines = [
-      ...this.header(`pylab-ws-${spec.workspaceId.slice(0, 8)}`, spec, spec.timeLimitMin, path.join(spec.workspaceDir, 'slurm.log'),
+      ...this.header(`labx-ws-${spec.workspaceId.slice(0, 8)}`, spec, spec.timeLimitMin, path.join(spec.workspaceDir, 'slurm.log'),
         config.compute.slurmWorkspacePartition || config.compute.slurmPartition),
       ...this.envLines(spec.env),
       `PORT=$(${config.compute.python} -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1])')`,

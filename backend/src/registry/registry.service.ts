@@ -44,7 +44,7 @@ function cmpVersion(a: string, b: string) {
 }
 
 /**
- * Integration with the existing py-node-hub private package server (Django). PyLab never stores
+ * Integration with the existing py-node-hub private package server (Django). LabX never stores
  * packages itself: it browses the hub's PEP 503 index / npm registry, forwards uploads with the
  * user's own API key, and configures pip inside workspaces to install from the hub.
  */
@@ -68,7 +68,7 @@ export class RegistryService {
     try {
       res = await fetch(config.hub.url + path, {
         ...init,
-        headers: { 'User-Agent': 'pip/24.0 PyLab', ...this.authHeader(token), ...((init.headers as Record<string, string>) || {}) },
+        headers: { 'User-Agent': 'pip/24.0 LabX', ...this.authHeader(token), ...((init.headers as Record<string, string>) || {}) },
         signal: AbortSignal.timeout(20_000),
       });
     } catch (e) {
@@ -194,7 +194,7 @@ export class RegistryService {
     form.append('pyversion', kind === 'wheel' ? fname.split('-')[2] || 'py3' : 'source');
     form.append('sha256_digest', crypto.createHash('sha256').update(file.buffer).digest('hex'));
     form.append('content', new Blob([file.buffer]), fname);
-    const r = await this.fetchHub(`/python/${repo}/legacy/`, token, { method: 'POST', body: form as any, headers: { 'User-Agent': 'twine/5.0 PyLab' } });
+    const r = await this.fetchHub(`/python/${repo}/legacy/`, token, { method: 'POST', body: form as any, headers: { 'User-Agent': 'twine/5.0 LabX' } });
     const text = (await r.text()).trim();
     if (!r.ok) throw new BadRequestException(`Upload rejected (${r.status}): ${text.slice(0, 500)}`);
     return { ok: true, name, version, message: text.slice(0, 500) };
@@ -212,7 +212,7 @@ export class RegistryService {
     const env: Record<string, string> = {
       PIP_INDEX_URL: index.toString(),
       PIP_DISABLE_PIP_VERSION_CHECK: '1',
-      PYLAB_REGISTRY_URL: config.hub.publicUrl,
+      LABX_REGISTRY_URL: config.hub.publicUrl,
       npm_config_registry: `${config.hub.publicUrl}/node/npm/`,
     };
     if (base.protocol === 'http:') env.PIP_TRUSTED_HOST = base.hostname;

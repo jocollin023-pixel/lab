@@ -52,7 +52,7 @@ export type Quota = Omit<ResourceQuota, 'userId'> & { custom: boolean; grade: Gr
 export const DEFAULT_SETTINGS: Record<string, any> = {
   /** UI language for the whole platform: en | ru. Only administrators can change it. */
   language: 'en',
-  siteName: 'PyLab',
+  siteName: 'LabX',
   registrationOpen: true,
   announcement: '',
   /** Resource grades (see Grade); a user's limits are their grade's, unless an administrator set an individual quota */
@@ -80,6 +80,8 @@ export class SettingsService {
     const rows = await this.repo.find();
     const out = { ...DEFAULT_SETTINGS };
     for (const r of rows) out[r.key] = r.value;
+    // the platform was renamed: a name saved before then (the old default) becomes the new one
+    if (out.siteName === 'PyLab') out.siteName = DEFAULT_SETTINGS.siteName;
     this.cache = out;
     return out;
   }

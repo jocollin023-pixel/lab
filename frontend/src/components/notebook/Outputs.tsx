@@ -58,14 +58,14 @@ function HtmlOutput({ html }: { html: string }) {
     tbody tr:hover{background:${dark ? '#27272a' : '#f4f4f5'}}
     a{color:${dark ? '#60a5fa' : '#2563eb'}} img,svg{max-width:100%}
   </style></head><body>${html}<script>
-    const post=()=>parent.postMessage({pylabFrameHeight:document.documentElement.scrollHeight},'*');
+    const post=()=>parent.postMessage({labxFrameHeight:document.documentElement.scrollHeight},'*');
     new ResizeObserver(post).observe(document.documentElement);window.addEventListener('load',post);post();
   </script></body></html>`, [html, dark]);
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      if (e.source === ref.current?.contentWindow && typeof e.data?.pylabFrameHeight === 'number') {
-        setHeight(Math.min(Math.max(e.data.pylabFrameHeight + 4, 20), 2000));
+      if (e.source === ref.current?.contentWindow && typeof e.data?.labxFrameHeight === 'number') {
+        setHeight(Math.min(Math.max(e.data.labxFrameHeight + 4, 20), 2000));
       }
     };
     window.addEventListener('message', onMsg);

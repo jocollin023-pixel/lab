@@ -10,6 +10,7 @@ import { Repository } from 'typeorm';
 import { config } from '../config';
 import { PlatformRole, User } from '../entities';
 
+// kept from the platform's former name (PyLab): renaming it would log every user out
 export const COOKIE_NAME = 'pylab_token';
 
 export interface AuthUser {

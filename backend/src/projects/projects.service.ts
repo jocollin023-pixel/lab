@@ -87,7 +87,7 @@ export class ProjectsService {
 
   async author(user: AuthUser) {
     const u = await this.users.findOne({ where: { id: user.id } });
-    return { name: u?.displayName || user.username, email: u?.email || `${user.username}@pylab.local` };
+    return { name: u?.displayName || user.username, email: u?.email || `${user.username}@labx.local` };
   }
 
   async create(user: AuthUser, body: { name: string; description?: string; visibility?: string; template?: string; tags?: string[] }) {
@@ -120,10 +120,10 @@ export class ProjectsService {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.writeFileSync(path.join(dir, f), c);
     };
-    w('README.md', `# ${name}\n\nCreated with PyLab.\n`);
-    w('.gitignore', '.venv/\n__pycache__/\n*.pyc\n.ipynb_checkpoints/\n.pylab/\n');
+    w('README.md', `# ${name}\n\nCreated with LabX.\n`);
+    w('.gitignore', '.venv/\n__pycache__/\n*.pyc\n.ipynb_checkpoints/\n.labx/\n');
     if (template === 'empty') return;
-    w('main.py', 'def main():\n    print("Hello from PyLab!")\n\n\nif __name__ == "__main__":\n    main()\n');
+    w('main.py', 'def main():\n    print("Hello from LabX!")\n\n\nif __name__ == "__main__":\n    main()\n');
     w('requirements.txt', '# Add one package per line, e.g.\n# numpy\n');
     if (template === 'datascience' || template === 'notebook') {
       w('requirements.txt', 'numpy\npandas\nmatplotlib\n');

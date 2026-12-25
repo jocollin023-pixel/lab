@@ -334,7 +334,7 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     if (content === e.written) return;
     try {
       fs.mkdirSync(path.dirname(e.file), { recursive: true });
-      const tmp = `${e.file}.pylab-${process.pid}.tmp`;
+      const tmp = `${e.file}.labx-${process.pid}.tmp`;
       fs.writeFileSync(tmp, content);
       fs.renameSync(tmp, e.file);
       e.written = content;

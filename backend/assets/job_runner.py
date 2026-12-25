@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PyLab batch job runner.
+"""LabX batch job runner.
 
 Runs a command, writes stdout/stderr to log files and keeps a status.json up to date, so the
 platform can follow the job even after the backend (or the user's browser) went away.
@@ -89,7 +89,7 @@ def main():
         code = child.wait(timeout=a.timeout if a.timeout > 0 else None)
     except subprocess.TimeoutExpired:
         timed_out = True
-        err.write(b"\n[pylab] time limit reached, stopping job\n")
+        err.write(b"\n[labx] time limit reached, stopping job\n")
         kill_child()
         code = child.wait()
 

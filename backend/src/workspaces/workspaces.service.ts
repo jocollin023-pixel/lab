@@ -97,7 +97,7 @@ export class WorkspacesService implements OnModuleInit {
           JUPYTER_RUNTIME_DIR: path.join(wsDir, 'runtime'),
           JUPYTER_CONFIG_DIR: path.join(wsDir, 'config'),
           IPYTHONDIR: path.join(wsDir, 'ipython'),
-          PYLAB_WORKSPACE_ID: ws.id,
+          LABX_WORKSPACE_ID: ws.id,
         }),
       });
       await this.repo.update(ws.id, { externalId: r.externalId, host: r.host ?? null, port: r.port ?? null });

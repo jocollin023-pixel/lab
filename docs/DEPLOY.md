@@ -1,6 +1,6 @@
-# PyLab deployment guide
+# LabX deployment guide
 
-This guide installs PyLab on a Linux server that has **no internet connection**. It also covers user-code
+This guide installs LabX on a Linux server that has **no internet connection**. It also covers user-code
 isolation, resource limits, GPUs, Slurm, backups, upgrades and troubleshooting.
 
 Contents:
@@ -40,7 +40,7 @@ Contents:
               │                           │
               ▼                           ▼
      ┌─────────────────┐         ┌─────────────────┐
-     │ pylab-api       │         │ pylab-web       │
+     │ labx-api       │         │ labx-web       │
      │ NestJS  :4000   │         │ Next.js  :3001  │
      └──┬────┬────┬────┘         └─────────────────┘
         │    │    │
@@ -50,8 +50,8 @@ Contents:
         └──────────── PostgreSQL  (+ optional Redis)
 ```
 
-- **pylab-web** only serves the UI. Every piece of data comes from the API.
-- **pylab-api** handles:
+- **labx-web** only serves the UI. Every piece of data comes from the API.
+- **labx-api** handles:
   - authentication, projects, files, git, forum and administration;
   - starting user code;
   - real-time features over socket.io: notifications, live output, the terminal, collaborative editing and project chat.
@@ -93,11 +93,11 @@ Do this **once per release**, on a Linux x86_64 machine **with** internet access
 installed:
 
 ```bash
-git clone <your PyLab repository> pylab && cd pylab
+git clone <your LabX repository> labx && cd labx
 # optional: add packages your users need to offline/requirements-workspace.txt
 #           (e.g. torch, tensorflow; pick CUDA builds if you have GPUs)
 ./scripts/prepare-offline.sh
-tar czf pylab-offline.tgz -C .. pylab
+tar czf labx-offline.tgz -C .. labx
 ```
 
 `prepare-offline.sh` fills `offline/`:
@@ -111,25 +111,25 @@ tar czf pylab-offline.tgz -C .. pylab
 The UI loads no remote fonts, scripts or images, and Next.js telemetry is turned off. Nothing else is needed
 at run time.
 
-Copy `pylab-offline.tgz` to the server, for example with a USB drive or an internal file share.
+Copy `labx-offline.tgz` to the server, for example with a USB drive or an internal file share.
 
 ## 4. Install on the server
 
 As root:
 
 ```bash
-tar xzf pylab-offline.tgz && cd pylab
-PREFIX=/opt/pylab ./scripts/install-offline.sh
+tar xzf labx-offline.tgz && cd labx
+PREFIX=/opt/labx ./scripts/install-offline.sh
 ```
 
 The script:
 
-1. creates the system user `pylab`, with home directory `/var/lib/pylab`;
-2. copies the apps to `/opt/pylab` and unpacks Node into `/opt/pylab/node`;
+1. creates the system user `labx`, with home directory `/var/lib/labx`;
+2. copies the apps to `/opt/labx` and unpacks Node into `/opt/labx/node`;
 3. runs `npm ci --offline` and `npm run build` for the backend and the frontend;
-4. creates the workspace interpreter `/opt/pylab/python` from the wheels;
-5. writes `/opt/pylab/backend/.env` with a random `JWT_SECRET`, `DATA_DIR=/srv/pylab/data` and `LOCAL_LIMITS=systemd`;
-6. installs `pylab-api.service`, `pylab-web.service` and `/etc/nginx/conf.d/pylab.conf`.
+4. creates the workspace interpreter `/opt/labx/python` from the wheels;
+5. writes `/opt/labx/backend/.env` with a random `JWT_SECRET`, `DATA_DIR=/srv/labx/data` and `LOCAL_LIMITS=systemd`;
+6. installs `labx-api.service`, `labx-web.service` and `/etc/nginx/conf.d/labx.conf`.
 
 Then continue with §5 to §8.
 
@@ -137,25 +137,25 @@ Then continue with §5 to §8.
 
 ```bash
 sudo -u postgres psql <<'SQL'
-CREATE USER pylab PASSWORD 'a-long-random-password';
-CREATE DATABASE pylab OWNER pylab ENCODING 'UTF8' TEMPLATE template0;
+CREATE USER labx PASSWORD 'a-long-random-password';
+CREATE DATABASE labx OWNER labx ENCODING 'UTF8' TEMPLATE template0;
 SQL
 ```
 
-Put the same values in `DB_USER` / `DB_PASSWORD` / `DB_NAME`, or set `DATABASE_URL=postgres://pylab:pass@host:5432/pylab`.
+Put the same values in `DB_USER` / `DB_PASSWORD` / `DB_NAME`, or set `DATABASE_URL=postgres://labx:pass@host:5432/labx`.
 
 `DB_SYNC=true` (the default) creates the tables on the first start and adds new columns after upgrades.
 After an upgrade you can turn it off; turn it back on for the next upgrade.
 
 ## 6. Configuration
 
-Edit `/opt/pylab/backend/.env`. Real environment variables override the file.
+Edit `/opt/labx/backend/.env`. Real environment variables override the file.
 
 **Required**
 
 | Variable | Example | Meaning |
 |---|---|---|
-| `PUBLIC_URL` | `https://pylab.example.org` | External origin, used in links and in pip configuration |
+| `PUBLIC_URL` | `https://labx.example.org` | External origin, used in links and in pip configuration |
 | `DB_*` or `DATABASE_URL` | | PostgreSQL connection |
 | `JWT_SECRET` | random, 40+ characters | Signs session cookies. Changing it logs everybody out |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_EMAIL` | | The first administrator, created on the first start only |
@@ -165,9 +165,9 @@ Edit `/opt/pylab/backend/.env`. Real environment variables override the file.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATA_DIR` | `/srv/pylab/data` | Projects, job and workspace directories. With Slurm it must be a **shared filesystem** |
+| `DATA_DIR` | `/srv/labx/data` | Projects, job and workspace directories. With Slurm it must be a **shared filesystem** |
 | `COMPUTE_PROVIDER` | `local` | `local`: processes on the API host. `slurm`: batch jobs and kernel servers in Slurm |
-| `PYTHON_BIN` / `JUPYTER_BIN` | `/opt/pylab/python/bin/...` | Interpreter for runs, and the `jupyter` command that starts kernel servers |
+| `PYTHON_BIN` / `JUPYTER_BIN` | `/opt/labx/python/bin/...` | Interpreter for runs, and the `jupyter` command that starts kernel servers |
 | `LOCAL_LIMITS` | `systemd` | How the CPU and RAM limits are applied: `systemd`, `prlimit` or `none` (§10) |
 | `SANDBOX` | `auto` | `auto` uses bubblewrap when it works. `bwrap` refuses to start user code without it. `none` turns isolation off (§9) |
 | `EXEC_WRAPPER` | | Extra prefix for every user process, outside the sandbox. Placeholders: `{user} {userId} {projectDir} {cpu} {memMb}` |
@@ -193,7 +193,7 @@ and stored in the database.
 
 ## 7. nginx and HTTPS
 
-The installed site [`deploy/nginx/pylab.conf`](../deploy/nginx/pylab.conf) routes:
+The installed site [`deploy/nginx/labx.conf`](../deploy/nginx/labx.conf) routes:
 
 | Path | Target | Notes |
 |---|---|---|
@@ -213,7 +213,7 @@ nginx -t && systemctl reload nginx
 Without nginx, for a small or test install, run the bundled single-origin proxy:
 
 ```bash
-sudo -u pylab /opt/pylab/node/bin/node /opt/pylab/scripts/gateway.mjs 80
+sudo -u labx /opt/labx/node/bin/node /opt/labx/scripts/gateway.mjs 80
 ```
 
 Binding port 80 needs `CAP_NET_BIND_SERVICE`, or use a high port.
@@ -221,14 +221,14 @@ Binding port 80 needs `CAP_NET_BIND_SERVICE`, or use a high port.
 ## 8. Start, stop and logs
 
 ```bash
-systemctl enable --now pylab-api pylab-web
-systemctl status pylab-api
-journalctl -u pylab-api -f          # API log
-journalctl -u pylab-web -f          # UI log
+systemctl enable --now labx-api labx-web
+systemctl status labx-api
+journalctl -u labx-api -f          # API log
+journalctl -u labx-web -f          # UI log
 curl -s http://127.0.0.1:4000/api/health
 ```
 
-`pylab-api.service` uses `KillMode=process`. Restarting the API does **not** kill running jobs or notebook
+`labx-api.service` uses `KillMode=process`. Restarting the API does **not** kill running jobs or notebook
 kernel servers. They are detached and tracked through their `status.json`, and the API picks them up again
 when it starts.
 
@@ -246,10 +246,10 @@ Users run arbitrary Python and get a shell in the terminal. On Linux every such 
 - `/tmp` and the home directory are private, and the process gets its own PID namespace.
 - The environment is reduced to an allowlist, so the API's secrets are not passed to user code.
 
-Check that it works **as the `pylab` user**:
+Check that it works **as the `labx` user**:
 
 ```bash
-sudo -u pylab bwrap --ro-bind / / --unshare-all true && echo OK
+sudo -u labx bwrap --ro-bind / / --unshare-all true && echo OK
 ```
 
 If it prints an error such as `setting up uid map: Permission denied` or `No permissions to creating new namespace`,
@@ -261,12 +261,12 @@ unprivileged user namespaces are disabled:
 | Debian ≤ 10 | `sysctl -w kernel.unprivileged_userns_clone=1` |
 | RHEL/Rocky | `sysctl -w user.max_user_namespaces=15000` |
 
-Persist sysctl changes in `/etc/sysctl.d/90-pylab.conf`.
+Persist sysctl changes in `/etc/sysctl.d/90-labx.conf`.
 
 Then set **`SANDBOX=bwrap`** in `.env`. With this setting the API refuses to start user code if the sandbox
 breaks later, instead of silently running it unisolated. *Admin → Settings* shows the detected sandbox mode.
 
-Without bubblewrap (Windows, macOS, or Linux with `SANDBOX=none`), user code runs with the `pylab`
+Without bubblewrap (Windows, macOS, or Linux with `SANDBOX=none`), user code runs with the `labx`
 account's permissions. The **terminal is then disabled** unless an administrator turns on *Allow terminal
 without isolation*. Do that only when every user is trusted.
 
@@ -296,20 +296,20 @@ How the limits are enforced:
 - The API checks the **totals** and **counts** before starting anything (`local` and `slurm` providers).
 - The local provider enforces **CPU and RAM** per process through `LOCAL_LIMITS`:
   - `systemd` (recommended) runs each job or kernel server in its own transient cgroup scope
-    (`systemd-run --scope -p MemoryMax=… -p CPUQuota=… -p TasksMax=512`). Because the API runs as `pylab`,
+    (`systemd-run --scope -p MemoryMax=… -p CPUQuota=… -p TasksMax=512`). Because the API runs as `labx`,
     systemd must allow that account to create scopes. Add a polkit rule:
     ```js
-    // /etc/polkit-1/rules.d/50-pylab.rules
+    // /etc/polkit-1/rules.d/50-labx.rules
     polkit.addRule(function (action, subject) {
-      if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "pylab") {
+      if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "labx") {
         return polkit.Result.YES;
       }
     });
     ```
-    This rule lets `pylab` manage any systemd unit. User code cannot use it, because it runs in the sandbox
+    This rule lets `labx` manage any systemd unit. User code cannot use it, because it runs in the sandbox
     without access to the system bus.
 
-    Verify with `sudo -u pylab systemd-run --scope -p MemoryMax=100M true`. If `systemd-run` is missing, the
+    Verify with `sudo -u labx systemd-run --scope -p MemoryMax=100M true`. If `systemd-run` is missing, the
     API falls back to no limits and logs it.
   - `prlimit` limits only address space and process count. It sets **no CPU limit**.
   - `none` applies no limits.
@@ -325,7 +325,7 @@ How the limits are enforced:
 **Local provider (NVIDIA)**
 
 1. Install the NVIDIA driver from offline packages (your distribution's driver packages or the `.run` installer).
-   Check that `nvidia-smi` works as the `pylab` user.
+   Check that `nvidia-smi` works as the `labx` user.
 2. In `.env`, set `GPU_SUPPORT=auto`, plus `NVIDIA_SMI=/usr/bin/nvidia-smi` if nvidia-smi is not on the service `PATH`.
 3. Give GPUs to grades in *Admin → Grades*. Basic has 0 by default.
 4. Ship CUDA-enabled Python packages in the wheel bundle, for example the `torch` CUDA wheels, which bundle the CUDA runtime.
@@ -345,7 +345,7 @@ that two processes never share a GPU. The process gets:
 
 1. Mount `DATA_DIR` at the **same path** on the API host and on every compute node, for example over NFS.
 2. Install the Slurm client (`sbatch`, `squeue`, `scancel`, `sinfo`) and `munge` on the API host.
-3. Install Python 3.12 and the workspace interpreter at the same path on the nodes. Copy `/opt/pylab/python`,
+3. Install Python 3.12 and the workspace interpreter at the same path on the nodes. Copy `/opt/labx/python`,
    or point `PYTHON_BIN` / `JUPYTER_BIN` at a shared path.
 4. Install **bubblewrap on every compute node** and enable user namespaces there (§9). Batch jobs and kernel
    servers run inside the same sandbox as on a single server. Each job script checks bubblewrap on the node
@@ -362,7 +362,7 @@ that two processes never share a GPU. The process gets:
 6. Compute nodes must accept connections from the API host on high TCP ports. The kernel server binds a free
    port, writes `host:port` to a shared file, and the API proxies to it.
 
-The API user (`pylab`) submits all jobs. Use Slurm accounts or QOS if you need per-user accounting.
+The API user (`labx`) submits all jobs. Use Slurm accounts or QOS if you need per-user accounting.
 
 ## 13. Redis and several API instances
 
@@ -410,34 +410,34 @@ Back up **both** of these:
 
 ```bash
 # database
-sudo -u postgres pg_dump -Fc pylab > /backup/pylab-$(date +%F).dump
+sudo -u postgres pg_dump -Fc labx > /backup/labx-$(date +%F).dump
 # files (projects with their git history, job outputs)
-tar czf /backup/pylab-data-$(date +%F).tgz -C /srv/pylab data
+tar czf /backup/labx-data-$(date +%F).tgz -C /srv/labx data
 # configuration
-cp /opt/pylab/backend/.env /backup/pylab-env-$(date +%F)
+cp /opt/labx/backend/.env /backup/labx-env-$(date +%F)
 ```
 
 `DATA_DIR/workspaces` holds only runtime state of notebook kernel servers and can be left out.
 
 To restore:
 
-1. `systemctl stop pylab-api`
-2. `pg_restore -c -d pylab file.dump`
+1. `systemctl stop labx-api`
+2. `pg_restore -c -d labx file.dump`
 3. Unpack the data archive to `DATA_DIR`.
-4. `systemctl start pylab-api`
+4. `systemctl start labx-api`
 
 ## 17. Upgrades
 
 1. Prepare a new offline bundle (§3) from the new release.
 2. On the server:
    ```bash
-   systemctl stop pylab-web pylab-api
-   cp /opt/pylab/backend/.env /root/pylab.env.bak
-   tar xzf pylab-offline.tgz && cd pylab
-   PREFIX=/opt/pylab ./scripts/install-offline.sh     # keeps the existing .env
+   systemctl stop labx-web labx-api
+   cp /opt/labx/backend/.env /root/labx.env.bak
+   tar xzf labx-offline.tgz && cd labx
+   PREFIX=/opt/labx ./scripts/install-offline.sh     # keeps the existing .env
    ```
 3. Check that `DB_SYNC=true` so new columns and tables are created, then run
-   `systemctl start pylab-api pylab-web`.
+   `systemctl start labx-api labx-web`.
 
 Running jobs survive the API restart. Notebook users may need to reconnect their kernel.
 
@@ -445,11 +445,11 @@ Running jobs survive the API restart. Notebook users may need to reconnect their
 
 - [ ] `ADMIN_PASSWORD` changed after the first login, and `JWT_SECRET` random.
 - [ ] HTTPS with `COOKIE_SECURE=true`.
-- [ ] `SANDBOX=bwrap`, with the `bwrap` check from §9 passing as `pylab` (with Slurm: on every compute node, §12).
+- [ ] `SANDBOX=bwrap`, with the `bwrap` check from §9 passing as `labx` (with Slurm: on every compute node, §12).
 - [ ] *Allow terminal without isolation* left **off**.
 - [ ] API (:4000), UI (:3001), kernel ports (9100–9600), PostgreSQL and Redis reachable only from localhost
       or the internal network. Open only 80/443 in the firewall.
-- [ ] `/opt/pylab/backend/.env` readable only by `pylab` (`chmod 600`).
+- [ ] `/opt/labx/backend/.env` readable only by `labx` (`chmod 600`).
 - [ ] `LOCAL_LIMITS=systemd` working, so a user cannot exhaust the host's RAM.
 - [ ] Regular backups (§16), tested by a restore.
 
@@ -457,16 +457,16 @@ Running jobs survive the API restart. Notebook users may need to reconnect their
 
 | Symptom | Cause / fix |
 |---|---|
-| API fails: `database "pylab" has encoding SQL_ASCII` | Recreate the database with `ENCODING 'UTF8' TEMPLATE template0` |
+| API fails: `database "labx" has encoding SQL_ASCII` | Recreate the database with `ENCODING 'UTF8' TEMPLATE template0` |
 | API fails: `SANDBOX=bwrap but bubblewrap is not installed or cannot create namespaces` | Install `bubblewrap`, or enable user namespaces (§9) |
 | Terminal says *disabled: user code cannot be isolated* | No working sandbox. Fix §9; only if all users are trusted, allow the unsandboxed terminal |
 | Terminal, live logs, collaboration or chat do not connect | nginx is missing the `Upgrade`/`Connection` headers on `/socket.io/`, or the site is not served from one origin |
-| Notebook says *kernel disconnected* | Same as above for `/jupyter/`. Also check `JUPYTER_BIN` and `journalctl -u pylab-api` |
+| Notebook says *kernel disconnected* | Same as above for `/jupyter/`. Also check `JUPYTER_BIN` and `journalctl -u labx-api` |
 | Slurm job fails at once with exit code 98 | bubblewrap is missing or cannot create namespaces on that node (§12, step 4) |
-| Notebook kernel server never starts | `JUPYTER_BIN` is wrong or `jupyter_server`/`ipykernel` is missing in `/opt/pylab/python`. With Slurm, the job is pending (`squeue`) or nodes cannot reach `DATA_DIR` |
+| Notebook kernel server never starts | `JUPYTER_BIN` is wrong or `jupyter_server`/`ipykernel` is missing in `/opt/labx/python`. With Slurm, the job is pending (`squeue`) or nodes cannot reach `DATA_DIR` |
 | "Resource limit reached" right away | The user's grade totals are used by other kernels or jobs. They can stop them on the Resources page, or an admin raises the grade |
 | "Storage limit exceeded" | Delete files or raise the grade's storage. The value is re-measured every 30 s |
-| No GPUs listed | `nvidia-smi` fails as `pylab`, `GPU_SUPPORT=none`, or the GPU is not on the API host (local provider) |
+| No GPUs listed | `nvidia-smi` fails as `labx`, `GPU_SUPPORT=none`, or the GPU is not on the API host (local provider) |
 | CPU limit not applied | `LOCAL_LIMITS=prlimit` (memory only), or the polkit rule for `systemd-run` is missing (§10) |
 | Login works on HTTP but not HTTPS (or the reverse) | `COOKIE_SECURE` does not match the scheme |
 | `npm ci --offline` fails with `ENOTCACHED` | The bundle was prepared for another version or platform. Re-run `prepare-offline.sh` on Linux x86_64 |

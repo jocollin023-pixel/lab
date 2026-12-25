@@ -52,7 +52,7 @@ export class GitService {
     const strip = await this.stripsOutputs(cwd);
     const pre: string[] = ['-c', 'core.quotepath=off', '-c', 'safe.directory=*', '-c', 'init.defaultBranch=main', '-c', 'protocol.ext.allow=never'];
     if (opts.author) pre.push('-c', `user.name=${opts.author.name}`, '-c', `user.email=${opts.author.email}`);
-    else pre.push('-c', 'user.name=PyLab', '-c', 'user.email=pylab@localhost');
+    else pre.push('-c', 'user.name=LabX', '-c', 'user.email=labx@localhost');
     return new Promise<GitResult>((resolve, reject) => {
       const argv = sandboxArgv(['git', ...pre, ...args], { projectDir: cwd, ro: opts.read, rw: opts.write });
       const child = execFile(

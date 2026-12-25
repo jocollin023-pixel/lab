@@ -32,11 +32,11 @@ Two pieces of configuration turn it on:
 
 1. **An attribute** says which files use which filter:
    ```
-   *.ipynb filter=pylab-nbstrip
+   *.ipynb filter=labx-nbstrip
    ```
 2. **A config entry** says what program that filter runs:
    ```
-   filter.pylab-nbstrip.clean = python nbstrip.py
+   filter.labx-nbstrip.clean = python nbstrip.py
    ```
 
 From then on, whenever git reads a notebook from the working tree, it pipes the file through the program and
@@ -132,8 +132,8 @@ export function nbstripGitEnv(enabled = true): Record<string, string> {
   if (!enabled) return {};          // the project turned stripping off (section 6)
   const pairs: [string, string][] = [
     ['core.attributesFile', NBSTRIP_ATTRIBUTES.replace(/\\/g, '/')],
-    ['filter.pylab-nbstrip.clean', `${shq(config.compute.python)} ${shq(NBSTRIP_SCRIPT)}`],
-    ['filter.pylab-nbstrip.required', 'true'],
+    ['filter.labx-nbstrip.clean', `${shq(config.compute.python)} ${shq(NBSTRIP_SCRIPT)}`],
+    ['filter.labx-nbstrip.required', 'true'],
   ];
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(pairs.length) };
   pairs.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
@@ -147,21 +147,21 @@ On this machine the result is:
 GIT_CONFIG_COUNT   = 3
 GIT_CONFIG_KEY_0   = core.attributesFile
 GIT_CONFIG_VALUE_0 = C:/Users/root/Desktop/pylab/backend/assets/nbstrip.gitattributes
-GIT_CONFIG_KEY_1   = filter.pylab-nbstrip.clean
+GIT_CONFIG_KEY_1   = filter.labx-nbstrip.clean
 GIT_CONFIG_VALUE_1 = 'C:/…/data/python/Scripts/python.exe' 'C:/…/backend/assets/nbstrip.py'
-GIT_CONFIG_KEY_2   = filter.pylab-nbstrip.required
+GIT_CONFIG_KEY_2   = filter.labx-nbstrip.required
 GIT_CONFIG_VALUE_2 = true
 ```
 
 The three entries:
 
 - **`core.attributesFile`** is git's "global attributes" file. It points to `nbstrip.gitattributes`, which
-  holds the one line `*.ipynb filter=pylab-nbstrip`. It has the lowest priority, so a project can still opt
+  holds the one line `*.ipynb filter=labx-nbstrip`. It has the lowest priority, so a project can still opt
   out per file with `report.ipynb -filter` in its own `.gitattributes`.
-- **`filter.pylab-nbstrip.clean`** is the command. Git runs it through a shell, so both paths are
+- **`filter.labx-nbstrip.clean`** is the command. Git runs it through a shell, so both paths are
   single-quoted (`shq`) in case they contain spaces. Backslashes become `/`, because Windows git's shell
   would treat `\` as an escape character, and Windows accepts `/`.
-- **`filter.pylab-nbstrip.required = true`**: if the filter cannot run (Python missing), git **fails the
+- **`filter.labx-nbstrip.required = true`**: if the filter cannot run (Python missing), git **fails the
   command** instead of silently storing the file unfiltered. "Never commit outputs" is a hard rule, so a
   visible error is better than a leak.
 

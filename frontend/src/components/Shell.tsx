@@ -67,7 +67,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className={`app ${pinned ? 'pinned' : ''}`}>
       <aside className="sidebar">
         <Link href={user ? '/' : '/explore'} className="brand" title={settings.siteName}>
-          <span className="brand-logo">Py</span>
+          <span className="brand-logo">LX</span>
           <span className="nav-label">{settings.siteName}</span>
         </Link>
         <nav className="nav">

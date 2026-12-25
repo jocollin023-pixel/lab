@@ -90,7 +90,7 @@ export class LocalProvider implements ComputeProvider {
   async submitJob(spec: JobSpec) {
     fs.mkdirSync(spec.jobDir, { recursive: true });
     const runnerArgs = [RUNNER, '--dir', spec.jobDir, '--cwd', spec.projectDir, '--timeout', String(spec.timeLimitMin * 60), '--', ...spec.argv];
-    const argv = this.limitArgv([config.compute.python, ...runnerArgs], spec, `pylab-job-${spec.jobId}`, { rw: [spec.jobDir], ro: [RUNNER] });
+    const argv = this.limitArgv([config.compute.python, ...runnerArgs], spec, `labx-job-${spec.jobId}`, { rw: [spec.jobDir], ro: [RUNNER] });
     const child = spawn(argv[0], argv.slice(1), {
       cwd: spec.projectDir, env: userEnv(spec.env), detached: true, stdio: 'ignore', windowsHide: true,
     });
@@ -144,7 +144,7 @@ export class LocalProvider implements ComputeProvider {
     }
     fs.mkdirSync(spec.workspaceDir, { recursive: true });
     const port = await this.freePort();
-    const argv = this.limitArgv([bin, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `pylab-ws-${spec.workspaceId}`, { rw: [spec.workspaceDir] });
+    const argv = this.limitArgv([bin, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `labx-ws-${spec.workspaceId}`, { rw: [spec.workspaceDir] });
     const logFd = fs.openSync(path.join(spec.workspaceDir, 'jupyter.log'), 'w');
     const child = spawn(argv[0], argv.slice(1), {
       cwd: spec.projectDir, env: userEnv(spec.env), detached: true, stdio: ['ignore', logFd, logFd], windowsHide: true,

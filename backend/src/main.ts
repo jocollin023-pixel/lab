@@ -16,7 +16,7 @@ import { mountJupyterProxy } from './workspaces/jupyter.proxy';
  * - destroyUpgrade off: socket.io would otherwise kill the Jupyter kernel WebSockets sharing this HTTP server
  * - 16 MB messages: the initial state of a large notebook (images in outputs) is sent in one message
  */
-class PyLabIoAdapter extends IoAdapter {
+class LabXIoAdapter extends IoAdapter {
   createIOServer(port: number, options?: ServerOptions) {
     return super.createIOServer(port, { ...options, destroyUpgrade: false, maxHttpBufferSize: 16 * 1024 * 1024 } as ServerOptions);
   }
@@ -25,7 +25,7 @@ class PyLabIoAdapter extends IoAdapter {
 async function main() {
   ensureDirs();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, logger: ['log', 'warn', 'error'] });
-  app.useWebSocketAdapter(new PyLabIoAdapter(app));
+  app.useWebSocketAdapter(new LabXIoAdapter(app));
   app.set('trust proxy', 'loopback');
   app.disable('x-powered-by');
   // Jupyter proxy must see the raw request body, so it is mounted before body parsers
@@ -38,7 +38,7 @@ async function main() {
   app.enableShutdownHooks();
   await bootstrap(app.get(DataSource));
   await app.listen(config.port, config.host);
-  new Logger('PyLab').log(`API listening on http://${config.host}:${config.port} (compute: ${config.compute.provider}, data: ${config.dataDir})`);
+  new Logger('LabX').log(`API listening on http://${config.host}:${config.port} (compute: ${config.compute.provider}, data: ${config.dataDir})`);
 }
 
 main().catch((e) => {

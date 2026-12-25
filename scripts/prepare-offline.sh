@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Run ONCE on a machine WITH internet access (Linux x86_64 recommended; Node 20 and Python 3.12 on PATH).
-# Collects everything PyLab needs so the target server can be installed with no network:
+# Collects everything LabX needs so the target server can be installed with no network:
 #   offline/npm-cache/   npm packages for backend + frontend (incl. Linux SWC binaries for Next.js)
 #   offline/node/        Node.js 20 Linux x64 runtime tarball
 #   offline/wheels/      Python 3.12 manylinux wheels for the workspace interpreter (Jupyter kernel server, numpy, ...)
-# Then copy the whole pylab/ folder (or `tar czf pylab-offline.tgz pylab`) to the target.
+# Then copy the whole labx/ folder (or `tar czf labx-offline.tgz labx`) to the target.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OFF="$ROOT/offline"

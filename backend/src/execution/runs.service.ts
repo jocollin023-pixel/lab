@@ -86,7 +86,7 @@ export class RunsService implements OnModuleInit {
       setTimeout(() => this.runs.delete(run.id), 10 * 60_000);
     });
     run.timer = setTimeout(() => {
-      push('stderr')(Buffer.from(`\n[pylab] interactive time limit reached (${quota.workspaceTimeLimitMin} min). Use a batch job for long runs.\n`));
+      push('stderr')(Buffer.from(`\n[labx] interactive time limit reached (${quota.workspaceTimeLimitMin} min). Use a batch job for long runs.\n`));
       this.kill(run);
     }, quota.workspaceTimeLimitMin * 60_000);
     this.projects.record(projectId, user, 'run.started', `ran ${rel}`);

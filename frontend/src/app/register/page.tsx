@@ -32,7 +32,8 @@ export default function RegisterPage() {
   return (
     <div className="auth-wrap">
       <div className="auth-card">
-        <div className="brand"><span className="brand-logo">Py</span>{settings.siteName}</div>
+        <div className="brand"><span className="brand-logo">LX</span>{settings.siteName}</div>
+        <p className="auth-tagline">{t('Create Amazing Things Together')}</p>
         <div className="card card-body">
           <h2>{t('Create account')}</h2>
           {!settings.registrationOpen && <div className="alert warn">{t('Registration is closed. Ask an administrator for an account.')}</div>}
@@ -51,6 +52,7 @@ export default function RegisterPage() {
           </form>
         </div>
         <p className="center mt small">{t('Already have an account?')} <Link href="/login">{t('Log in')}</Link></p>
+        <p className="auth-motto">{t('Keep Thinking. Keep Trying')}</p>
       </div>
     </div>
   );

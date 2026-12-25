@@ -85,7 +85,7 @@ export class ExecutionController {
       }
     }
     // Register the venv as a Jupyter kernel visible in this project's workspaces (best effort)
-    const kernel = `${py} -m ipykernel install --prefix .venv --name pylab-project --display-name "Python (project .venv)"`;
+    const kernel = `${py} -m ipykernel install --prefix .venv --name labx-project --display-name "Python (project .venv)"`;
     steps.push(isWin ? `(${kernel}) || echo ipykernel not available` : `(${kernel}) || echo "ipykernel not available in the registry - project kernel not registered"`);
     return this.jobs.submit(cu, { projectId: id, name: 'Environment sync', kind: 'shell', command: steps.join(' && '), timeLimitMin: 60 }, { forceLocal: true });
   }

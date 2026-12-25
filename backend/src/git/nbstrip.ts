@@ -24,9 +24,9 @@ export function nbstripGitEnv(enabled = true): Record<string, string> {
   if (!enabled) return {};
   const pairs: [string, string][] = [
     ['core.attributesFile', NBSTRIP_ATTRIBUTES.replace(/\\/g, '/')],
-    ['filter.pylab-nbstrip.clean', `${shq(config.compute.python)} ${shq(NBSTRIP_SCRIPT)}`],
+    ['filter.labx-nbstrip.clean', `${shq(config.compute.python)} ${shq(NBSTRIP_SCRIPT)}`],
     // a filter that fails stops the commit instead of storing the outputs
-    ['filter.pylab-nbstrip.required', 'true'],
+    ['filter.labx-nbstrip.required', 'true'],
   ];
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(pairs.length) };
   pairs.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });

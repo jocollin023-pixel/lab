@@ -1,5 +1,5 @@
 # Python 3.12 packages for the shared workspace interpreter (notebook kernel server + common scientific stack).
-# PyLab has its own notebook UI: only the bare Jupyter server (REST + kernel WebSockets) and ipykernel are needed.
+# LabX has its own notebook UI: only the bare Jupyter server (REST + kernel WebSockets) and ipykernel are needed.
 # Downloaded by scripts/prepare-offline.sh into offline/wheels, installed by scripts/install-offline.sh.
 jupyter_server>=2.14,<3
 ipykernel>=6.29

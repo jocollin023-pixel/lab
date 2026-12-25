@@ -14,7 +14,7 @@ export class EventBus implements OnModuleDestroy {
   private local = new EventEmitter();
   private pub?: Redis;
   private sub?: Redis;
-  private readonly channel = 'pylab:events';
+  private readonly channel = 'labx:events';
 
   constructor() {
     this.local.setMaxListeners(100);

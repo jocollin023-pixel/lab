@@ -179,7 +179,7 @@ export class KernelClient {
     const msgId = uuid();
     if (handlers) this.pending.set(msgId, handlers);
     const msg = {
-      header: { msg_id: msgId, msg_type: msgType, username: 'pylab', session: this.clientSession, date: new Date().toISOString(), version: '5.3' },
+      header: { msg_id: msgId, msg_type: msgType, username: 'labx', session: this.clientSession, date: new Date().toISOString(), version: '5.3' },
       parent_header: {}, metadata: {}, content, channel, buffers: [],
     };
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));

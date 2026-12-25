@@ -41,7 +41,7 @@ interface Ctx {
 const AppContext = createContext<Ctx>(null as any);
 export const useApp = () => useContext(AppContext);
 
-const DEFAULT_SETTINGS: PublicSettings = { language: 'en', siteName: 'PyLab', registrationOpen: true, announcement: '', guestAccess: true };
+const DEFAULT_SETTINGS: PublicSettings = { language: 'en', siteName: 'LabX', registrationOpen: true, announcement: '', guestAccess: true };
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Me | null>(null);

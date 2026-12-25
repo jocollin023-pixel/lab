@@ -72,7 +72,7 @@ export default function SettingsPage() {
             </div>
             {registry && (
               <>
-                <p className="muted small mt">{t('Outside PyLab you can configure pip like this:')}</p>
+                <p className="muted small mt">{t('Outside LabX you can configure pip like this:')}</p>
                 <CodeBlock code={`pip config set global.index-url ${registry.url}/python/${registry.defaultRepo}/simple/`} />
               </>
             )}

@@ -65,7 +65,7 @@ export class GitController {
     const d = this.dir(id);
     if (await this.git.isRepo(d)) throw new BadRequestException('Already a Git repository');
     await this.git.init(d, a.project.defaultBranch || 'main');
-    if (!fs.existsSync(d + '/.gitignore')) fs.writeFileSync(d + '/.gitignore', '.venv/\n__pycache__/\n.ipynb_checkpoints/\n.pylab/\n');
+    if (!fs.existsSync(d + '/.gitignore')) fs.writeFileSync(d + '/.gitignore', '.venv/\n__pycache__/\n.ipynb_checkpoints/\n.labx/\n');
     await this.git.commitAll(d, 'Initial commit', await this.svc.author(cu)).catch(() => undefined);
     await this.svc.projects.update(id, { gitEnabled: true });
     this.svc.record(id, cu, 'git.init', 'initialized Git repository');
@@ -250,12 +250,12 @@ export class GitController {
   }
 
   private headRef(pr: PullRequest) {
-    return pr.sourceProjectId ? `refs/pylab/pr/${pr.number}` : pr.sourceBranch;
+    return pr.sourceProjectId ? `refs/labx/pr/${pr.number}` : pr.sourceBranch;
   }
 
   private async refreshForkRef(d: string, pr: PullRequest) {
     if (pr.sourceProjectId && pr.status === 'open') {
-      await this.git.fetchFrom(d, this.svc.dir(pr.sourceProjectId), pr.sourceBranch, `refs/pylab/pr/${pr.number}`);
+      await this.git.fetchFrom(d, this.svc.dir(pr.sourceProjectId), pr.sourceBranch, `refs/labx/pr/${pr.number}`);
     }
   }
 

@@ -37,10 +37,10 @@ export class ComputeService {
   async env(user: AuthUser, project: Project, projectDir: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
     const env: Record<string, string> = {
       ...(await this.registry.pipEnv(user.id)),
-      PYLAB: '1',
-      PYLAB_USER: user.username,
-      PYLAB_PROJECT_ID: project.id,
-      PYLAB_PROJECT_NAME: project.name,
+      LABX: '1',
+      LABX_USER: user.username,
+      LABX_PROJECT_ID: project.id,
+      LABX_PROJECT_NAME: project.name,
       PYTHONUNBUFFERED: '1',
       MPLBACKEND: 'Agg',
       ...extra,

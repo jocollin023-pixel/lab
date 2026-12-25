@@ -32,7 +32,8 @@ function LoginForm() {
   return (
     <div className="auth-wrap">
       <div className="auth-card">
-        <div className="brand"><span className="brand-logo">Py</span>{settings.siteName}</div>
+        <div className="brand"><span className="brand-logo">LX</span>{settings.siteName}</div>
+        <p className="auth-tagline">{t('Create Amazing Things Together')}</p>
         <div className="card card-body">
           <h2>{t('Log in')}</h2>
           <p className="muted">{t('Collaborative Python development and scientific computing')}</p>
@@ -55,6 +56,7 @@ function LoginForm() {
           {settings.registrationOpen && <>{t('No account?')} <Link href="/register">{t('Create one')}</Link> · </>}
           {settings.guestAccess && <Link href="/explore">{t('Browse as guest')}</Link>}
         </p>
+        <p className="auth-motto">{t('Keep Thinking. Keep Trying')}</p>
       </div>
     </div>
   );

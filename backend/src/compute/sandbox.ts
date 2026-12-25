@@ -118,15 +118,15 @@ function boxArgs(o: SandboxOptions, remote = false): string[] {
   if (o.devices?.length) box.push('--ro-bind-try', '/sys', '/sys');
   box.push(
     '--tmpfs', '/tmp', '--tmpfs', '/var/tmp', '--tmpfs', '/run',
-    '--tmpfs', '/home', '--dir', '/home/pylab',
+    '--tmpfs', '/home', '--dir', '/home/labx',
     '--bind', o.projectDir, o.projectDir,
   );
   for (const p of o.rw || []) box.push('--bind', p, p);
   box.push(
     '--chdir', o.projectDir,
-    '--setenv', 'HOME', '/home/pylab',
+    '--setenv', 'HOME', '/home/labx',
     '--setenv', 'TMPDIR', '/tmp',
-    '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--hostname', 'pylab',
+    '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--hostname', 'labx',
   );
   // An interactive shell keeps its (dedicated) terminal for job control and dies with its connection;
   // anything else gets a new session, so it cannot inject input into a terminal it inherited (TIOCSTI)
@@ -156,29 +156,29 @@ export function sandboxScript(command: string, o: SandboxOptions & { gpus?: bool
   const pre = prefix ? prefix + ' ' : '';
   if (want === 'none') return [`exec ${pre}${command}`];
   const lines = [
-    '# PyLab sandbox (bubblewrap), checked on this node',
+    '# LabX sandbox (bubblewrap), checked on this node',
     'if command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid --proc /proc --dev /dev true >/dev/null 2>&1; then',
-    `  PYLAB_BOX=(bwrap ${boxArgs(o, true).map(shq).join(' ')})`,
+    `  LABX_BOX=(bwrap ${boxArgs(o, true).map(shq).join(' ')})`,
   ];
   if (o.gpus) {
     lines.push(
-      '  for d in /dev/nvidia*; do [ -e "$d" ] && PYLAB_BOX+=(--dev-bind "$d" "$d"); done',
-      '  [ -e /dev/nvidia-caps ] && PYLAB_BOX+=(--dev-bind /dev/nvidia-caps /dev/nvidia-caps)',
-      '  PYLAB_BOX+=(--ro-bind /sys /sys)',
+      '  for d in /dev/nvidia*; do [ -e "$d" ] && LABX_BOX+=(--dev-bind "$d" "$d"); done',
+      '  [ -e /dev/nvidia-caps ] && LABX_BOX+=(--dev-bind /dev/nvidia-caps /dev/nvidia-caps)',
+      '  LABX_BOX+=(--ro-bind /sys /sys)',
     );
   }
-  lines.push(`  exec ${pre}"\${PYLAB_BOX[@]}" -- ${command}`);
+  lines.push(`  exec ${pre}"\${LABX_BOX[@]}" -- ${command}`);
   if (want === 'bwrap') {
     lines.push(
       'else',
-      '  echo "PyLab: bubblewrap is not installed or cannot create namespaces on $(hostname); not running user code without isolation (SANDBOX=bwrap)" >&2',
+      '  echo "LabX: bubblewrap is not installed or cannot create namespaces on $(hostname); not running user code without isolation (SANDBOX=bwrap)" >&2',
       '  exit 98',
       'fi',
     );
   } else {
     lines.push(
       'else',
-      '  echo "PyLab: warning: bubblewrap is not available on $(hostname); running WITHOUT isolation" >&2',
+      '  echo "LabX: warning: bubblewrap is not available on $(hostname); running WITHOUT isolation" >&2',
       `  exec ${pre}${command}`,
       'fi',
     );
@@ -205,6 +205,6 @@ const KEEP_ENV = process.platform === 'win32'
  */
 export function userEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env = baseUserEnv();
-  if (sandboxMode() === 'bwrap') { env.HOME = '/home/pylab'; env.TMPDIR = '/tmp'; }
+  if (sandboxMode() === 'bwrap') { env.HOME = '/home/labx'; env.TMPDIR = '/tmp'; }
   return { ...env, ...extra };
 }

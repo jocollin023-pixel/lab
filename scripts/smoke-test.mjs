@@ -79,11 +79,11 @@ check('merge PR', r.status === 200, JSON.stringify(r.data));
 r = await alice('POST', `/projects/${pid}/runs`, { path: 'hello.py' });
 check('start run', r.status === 201, JSON.stringify(r.data));
 const runId = r.data.id;
-await alice('POST', `/projects/${pid}/runs/${runId}/stdin`, { data: 'pylab\n' });
+await alice('POST', `/projects/${pid}/runs/${runId}/stdin`, { data: 'labx\n' });
 let snap;
 for (let i = 0; i < 30; i++) { await sleep(300); snap = (await alice('GET', `/projects/${pid}/runs/${runId}`)).data; if (snap.exitCode !== null) break; }
 const out = (snap.output || []).map((o) => o.data).join('');
-check('run output + stdin', snap.exitCode === 0 && out.includes('got pylab'), JSON.stringify(snap));
+check('run output + stdin', snap.exitCode === 0 && out.includes('got labx'), JSON.stringify(snap));
 
 // batch job
 r = await alice('POST', '/jobs', { projectId: pid, command: 'simulate.py --steps 50', timeLimitMin: 5 });

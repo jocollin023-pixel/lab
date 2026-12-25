@@ -8,6 +8,7 @@ export function randomToken(bytes = 24) {
   return crypto.randomBytes(bytes).toString('hex');
 }
 
+// the 'pylab-secret:' salt predates the rename to LabX; changing it would make stored tokens unreadable
 const key = () => crypto.createHash('sha256').update('pylab-secret:' + config.jwtSecret).digest();
 
 /** Encrypt small secrets (e.g. registry API keys) at rest with AES-256-GCM */

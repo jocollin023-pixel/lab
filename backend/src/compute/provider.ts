@@ -114,7 +114,7 @@ export function portOpen(host: string, port: number, timeout = 800): Promise<boo
 
 export function jupyterArgs(spec: WorkspaceSpec, ip: string, port: number | string) {
   return [
-    // Bare Jupyter server: kernels + REST only. The notebook UI is PyLab's own (no JupyterLab).
+    // Bare Jupyter server: kernels + REST only. The notebook UI is LabX's own (no JupyterLab).
     'server', '--no-browser',
     `--ServerApp.ip=${ip}`, `--ServerApp.port=${port}`, '--ServerApp.port_retries=0',
     `--ServerApp.base_url=${spec.baseUrl}`,

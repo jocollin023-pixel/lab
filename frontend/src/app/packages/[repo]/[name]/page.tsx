@@ -42,7 +42,7 @@ function PackageDetail() {
             <div className="card-body">
               {eco === 'python' ? (
                 <>
-                  <p className="small muted">{t('In a PyLab terminal, notebook or job, pip is already configured for the private registry:')}</p>
+                  <p className="small muted">{t('In a LabX terminal, notebook or job, pip is already configured for the private registry:')}</p>
                   <CodeBlock code={p.install.workspace} />
                   <p className="small muted">{t('From another machine on the network:')}</p>
                   <CodeBlock code={p.install.pip} />

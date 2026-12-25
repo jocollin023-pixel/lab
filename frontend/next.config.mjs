@@ -1,5 +1,5 @@
 /** @type {import('next').NextConfig} */
-const API = process.env.PYLAB_API_URL || 'http://127.0.0.1:4000';
+const API = process.env.LABX_API_URL || 'http://127.0.0.1:4000';
 
 const nextConfig = {
   reactStrictMode: false,

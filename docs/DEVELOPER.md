@@ -1,6 +1,6 @@
-# PyLab developer guide
+# LabX developer guide
 
-This guide is for people who change PyLab's code. To install PyLab on a server, see [DEPLOY.md](DEPLOY.md).
+This guide is for people who change LabX's code. To install LabX on a server, see [DEPLOY.md](DEPLOY.md).
 
 Contents:
 
@@ -82,7 +82,7 @@ development. Only Linux has the sandbox, so the terminal is blocked elsewhere un
 
 ```bash
 # database
-createdb -E UTF8 -T template0 pylab
+createdb -E UTF8 -T template0 labx
 
 # workspace interpreter (kernels + runs)
 python3.12 -m venv data/python
@@ -130,7 +130,11 @@ TypeORM with `synchronize` controlled by `DB_SYNC`; there are no migrations. Con
 
 [common/auth.ts](../backend/src/common/auth.ts) holds the auth pieces:
 
-- A **global guard** authenticates every route from the `pylab_token` HTTP-only cookie (JWT).
+- A **global guard** authenticates every route from the `pylab_token` HTTP-only cookie (JWT). The platform was
+  called PyLab before; a few internal names keep the old prefix so that renaming did not log users out or
+  lose data: this cookie, the `pylab-secret:` salt of stored registry tokens, and the browser storage keys
+  `pylab-theme`, `pylab.sidebarPinned` and `pylab.chatRead.*`. A platform name saved as "PyLab" in the
+  admin settings is shown as "LabX".
 - `@Public()` opens a route to logged-out users.
 - `@Roles('admin')` restricts a route to platform admins, on a controller or on a method.
 - `@CurrentUser()` injects `{ id, username, role }`.
@@ -350,7 +354,7 @@ release, also check by hand, on a Linux host with bubblewrap:
 
 ## 11. Dependencies
 
-PyLab must install and run **without internet**:
+LabX must install and run **without internet**:
 
 - **Node 20.** Do not use APIs or packages that need a newer Node. Check each new package's `engines` field.
 - **Pin exact versions** in `package.json` (no `^`/`~`) and commit the lockfile. `prepare-offline.sh` caches

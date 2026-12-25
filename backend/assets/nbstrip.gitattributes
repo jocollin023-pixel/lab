@@ -1,1 +1,1 @@
-*.ipynb filter=pylab-nbstrip
+*.ipynb filter=labx-nbstrip

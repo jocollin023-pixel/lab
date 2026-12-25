@@ -1,6 +1,9 @@
-# PyLab
+# LabX
 
-PyLab is a self-hosted Python development and scientific-computing platform that runs in the browser.
+**Create Amazing Things Together.**
+*Keep Thinking. Keep Trying*
+
+LabX is a self-hosted Python development and scientific-computing platform that runs in the browser.
 It provides projects with Git, a code editor, a built-in notebook editor, a terminal, interactive and batch execution on a
 local machine or a Slurm cluster, sharing and forks, pull requests, a private package registry (via
 **py-node-hub**), a forum, notifications, and an administration area.
@@ -30,7 +33,7 @@ browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend 
 | Editor | File tree (upload, rename, copy, archive download), CodeMirror editor, line comments, file history |
 | Real-time collaboration | Python and other text files and notebooks are shared live documents (Yjs CRDT): everyone with the file open sees edits, cursors and names as they happen; notebook outputs appear for everyone while a cell runs, with name tags on the cell each person is in. The server saves automatically; changes from git, the terminal or uploads flow into open editors. Viewers watch read-only; undo only reverts your own changes; offline edits merge on reconnect. Each notebook has **one shared kernel**: it runs in the kernel server of whoever starts it first (under that person's resource limits), and everyone with execute permission runs cells in it, so variables, imports and execution counts are common. Starting, switching, restarting or stopping it affects everyone, and the toolbar shows whose server hosts it |
 | Execution | Interactive runs with streamed output and stdin; a terminal (PTY when `node-pty` is installed); batch jobs with CPU/memory/time limits and partition choice, live logs, outputs, cancel, re-run |
-| Notebooks | PyLab's own notebook editor (no JupyterLab): code, Markdown and raw cells, run cell / run all / interrupt / restart, kernel selection (including project `.venv` kernels), streamed output, images, sandboxed HTML (pandas tables), ANSI tracebacks, `input()`, Jupyter-style keyboard shortcuts, autosaved `.ipynb` files. Kernels run in a bare Jupyter server (`jupyter_server` + `ipykernel`) per user and project, reached through an authenticated proxy at `/jupyter/<id>/`. The server starts on the first run and stops when idle |
+| Notebooks | LabX's own notebook editor (no JupyterLab): code, Markdown and raw cells, run cell / run all / interrupt / restart, kernel selection (including project `.venv` kernels), streamed output, images, sandboxed HTML (pandas tables), ANSI tracebacks, `input()`, Jupyter-style keyboard shortcuts, autosaved `.ipynb` files. Kernels run in a bare Jupyter server (`jupyter_server` + `ipykernel`) per user and project, reached through an authenticated proxy at `/jupyter/<id>/`. The server starts on the first run and stops when idle |
 | Environment | Per-project `.venv`, `requirements.txt` sync, installs from the private registry (pip points to py-node-hub automatically) |
 | Git | Status, staged diff, commit, log, commit view, branches, checkout, merge, remotes, push/pull, restore. Pull requests between branches and from forks, with diff, comments and merge |
 | Compute | `ComputeProvider` abstraction: **Local** (systemd-run cgroup scopes or prlimit) and **Slurm** (sbatch/squeue/sacct/scancel/sinfo) |
@@ -73,7 +76,7 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 
 ```bash
 # 1. Database
-createdb -E UTF8 -T template0 pylab        # or: CREATE DATABASE pylab ENCODING 'UTF8' TEMPLATE template0;
+createdb -E UTF8 -T template0 labx        # or: CREATE DATABASE labx ENCODING 'UTF8' TEMPLATE template0;
 
 # 2. Workspace interpreter with the notebook kernel server (Python 3.12)
 python3.12 -m venv data/python
@@ -116,22 +119,22 @@ node scripts/smoke-test.mjs http://localhost:3000     # 44 checks: auth, files, 
 2. Copy the whole folder to the server.
 3. On the server, which needs PostgreSQL, python3.12, git and nginx, run as root:
    ```bash
-   PREFIX=/opt/pylab ./scripts/install-offline.sh
+   PREFIX=/opt/labx ./scripts/install-offline.sh
    ```
    The script:
-   - installs Node into `/opt/pylab/node`;
+   - installs Node into `/opt/labx/node`;
    - runs `npm ci --offline` and builds both apps;
-   - creates the workspace interpreter at `/opt/pylab/python` from the wheels;
+   - creates the workspace interpreter at `/opt/labx/python` from the wheels;
    - writes `backend/.env` with a random `JWT_SECRET`;
    - installs the systemd units and the nginx site.
-4. Create the database, edit `/opt/pylab/backend/.env`, then run:
+4. Create the database, edit `/opt/labx/backend/.env`, then run:
    ```bash
-   systemctl enable --now pylab-api pylab-web && systemctl reload nginx
+   systemctl enable --now labx-api labx-web && systemctl reload nginx
    ```
 5. To let users `pip install` these packages too, upload `offline/wheels` into a py-node-hub Python repository
    and set `HUB_PYTHON_REPO`.
 
-The UI loads no remote fonts, scripts or images, and Next.js telemetry is off. The notebook UI is part of PyLab,
+The UI loads no remote fonts, scripts or images, and Next.js telemetry is off. The notebook UI is part of LabX,
 so no Jupyter front-end assets are needed.
 
 ## Configuration (backend/.env)
@@ -140,7 +143,7 @@ See [backend/.env.example](backend/.env.example). The most important settings:
 
 | Variable | Meaning |
 |---|---|
-| `PUBLIC_URL` | External origin, for example `https://pylab.example.org` |
+| `PUBLIC_URL` | External origin, for example `https://labx.example.org` |
 | `DB_*` / `DATABASE_URL` | PostgreSQL connection |
 | `DB_SYNC` | Auto-create and update the schema. Keep it on for the first start, then optionally turn it off |
 | `JWT_SECRET`, `COOKIE_SECURE` | Session signing; set `COOKIE_SECURE=true` behind HTTPS |
@@ -198,12 +201,12 @@ the partition.
 - On Slurm, jobs and kernel servers run in the same bubblewrap sandbox on the compute node; bubblewrap must be
   installed on every node. Job scripts use `--export=NONE`, so the API's environment never reaches a job.
   `EXEC_WRAPPER` can also map `{user}` to a cluster account.
-- The Jupyter proxy authenticates the PyLab session first. It then injects the workspace token and strips
-  PyLab cookies, so notebook code never sees the session cookie.
+- The Jupyter proxy authenticates the LabX session first. It then injects the workspace token and strips
+  LabX cookies, so notebook code never sees the session cookie.
 - Each kernel server listens only on `127.0.0.1` (local provider) and has a random token. The proxy also refuses
   cross-site requests and WebSocket handshakes, because its token login turns off Jupyter's own XSRF check.
 - Notebook HTML output is shown in a sandboxed frame with no access to the platform's origin.
-- Change the default admin password and `JWT_SECRET`, and serve PyLab over HTTPS.
+- Change the default admin password and `JWT_SECRET`, and serve LabX over HTTPS.
 
 ## Scope and limits
 

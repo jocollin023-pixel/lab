@@ -4,8 +4,8 @@ import { AppProvider } from '@/lib/app-context';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'PyLab',
-  description: 'Collaborative Python development and scientific computing platform',
+  title: 'LabX',
+  description: 'LabX: Create Amazing Things Together. Collaborative Python development and scientific computing platform',
   icons: { icon: '/favicon.svg' },
 };
 

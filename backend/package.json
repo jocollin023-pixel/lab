@@ -1,8 +1,8 @@
 {
-  "name": "pylab-backend",
+  "name": "labx-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "PyLab platform API (NestJS)",
+  "description": "LabX platform API (NestJS)",
   "engines": {
     "node": ">=18.17 <=20.x"
   },

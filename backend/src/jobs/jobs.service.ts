@@ -103,7 +103,7 @@ export class JobsService implements OnModuleInit {
       const r = await this.providerFor(job).submitJob({
         jobId: job.id, jobDir: this.dir(job.id), projectDir, argv, cpu: res.cpu, memoryMb: res.memoryMb, gpus: res.gpus, gpuIds, timeLimitMin,
         partition: job.partition, userId: user.id, username: user.username,
-        env: await this.compute.env(user, a.project, projectDir, { PYLAB_JOB_ID: job.id, ...(provider === 'local' ? gpuEnv(gpuIds) : {}) }),
+        env: await this.compute.env(user, a.project, projectDir, { LABX_JOB_ID: job.id, ...(provider === 'local' ? gpuEnv(gpuIds) : {}) }),
       });
       await this.jobs.update(job.id, { externalId: r.externalId, node: r.node ?? null });
     } catch (e) {

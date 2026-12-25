@@ -62,7 +62,7 @@ export function gpuDeviceFiles(ids: number[]): string[] {
 /** Environment that limits CUDA to the given devices ('' hides every GPU) */
 export function gpuEnv(ids: number[]): Record<string, string> {
   const v = ids.join(',');
-  return { CUDA_VISIBLE_DEVICES: v, NVIDIA_VISIBLE_DEVICES: v || 'void', PYLAB_GPUS: String(ids.length) };
+  return { CUDA_VISIBLE_DEVICES: v, NVIDIA_VISIBLE_DEVICES: v || 'void', LABX_GPUS: String(ids.length) };
 }
 
 export const parseGpuIds = (s: string | null | undefined) => (s || '').split(',').filter((x) => x !== '').map(Number).filter(Number.isInteger);
