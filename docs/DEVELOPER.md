@@ -206,8 +206,10 @@ version, which has no outputs.
 - The top bar shows the page's name on the left (the `sections` list in Shell.tsx; add a new page there).
   Pages do not repeat that name as their own `<h1>`. A project page instead puts its own header (name,
   tabs, actions) in the top bar through `TopbarPortal` ([components/ui.tsx](../frontend/src/components/ui.tsx)).
-- Slogans: "Think Deep, Try New, Build More" heads the dashboard, "Create amazing things together" the
-  community page, and "Keep thinking, Keep trying" sits in the project file panel. "Create Amazing Things
+- Slogans (`h1.slogan`): "Think Deep, Try New, Build More" heads the dashboard, "Keep thinking, Keep trying"
+  the projects list (and sits in the project file panel), "Create amazing things together" the explore and
+  community pages, "Compute Hard, Wait Less, Discover More" the jobs page and "Share Once, Reuse Everywhere"
+  the packages page. "Create Amazing Things
   Together" and "Keep Thinking. Keep Trying" appear on the login and register pages.
 - Theme: each user chooses theirs (stored in the profile and in localStorage). The language comes from the
   admin setting only.

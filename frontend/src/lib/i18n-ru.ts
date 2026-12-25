@@ -115,6 +115,8 @@ export const ru: Record<string, string> = {
   'Create amazing things together': 'Создавайте удивительное вместе',
   'Think Deep, Try New, Build More': 'Думай глубже, пробуй новое, создавай больше',
   'Keep thinking, Keep trying': 'Продолжай думать, продолжай пробовать',
+  'Compute Hard, Wait Less, Discover More': 'Считай больше, жди меньше, открывай новое',
+  'Share Once, Reuse Everywhere': 'Поделись однажды, используй везде',
   'Keep Thinking. Keep Trying': 'Продолжай думать. Продолжай пробовать',
   'Commit notebooks without outputs': 'Коммитить блокноты без вывода',
   'Outputs and execution counts are left out of commits; the notebooks in the project keep them. Applies to the Git page and to terminals opened after saving.': 'Вывод ячеек и номера выполнения не попадают в коммиты; в блокнотах проекта они сохраняются. Действует на странице Git и в терминалах, открытых после сохранения.',

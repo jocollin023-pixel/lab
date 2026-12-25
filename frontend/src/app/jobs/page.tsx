@@ -26,6 +26,7 @@ export default function JobsPage() {
     <div className="page">
       <div className="page-head">
         <div>
+          <h1 className="slogan">{t('Compute Hard, Wait Less, Discover More')}</h1>
           <div className="sub">{t('Batch computations — scheduler: {p}', { p: cfg?.provider || '…' })}</div>
         </div>
         <div className="actions">

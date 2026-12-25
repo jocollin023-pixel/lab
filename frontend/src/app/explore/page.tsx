@@ -27,6 +27,7 @@ function Explore() {
     <div className="page">
       <div className="page-head">
         <div>
+          <h1 className="slogan">{t('Create amazing things together')}</h1>
           <div className="sub">{t('Public projects and notebooks shared by the community')}</div>
         </div>
       </div>
