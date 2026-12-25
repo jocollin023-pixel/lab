@@ -10,7 +10,7 @@ dark and light themes, and English or Russian; only an administrator can change 
 
 **Guides:** [docs/DEPLOY.md](docs/DEPLOY.md) (offline installation, nginx, sandbox, limits, GPUs, Slurm, backups,
 upgrades, troubleshooting) · [docs/DEVELOPER.md](docs/DEVELOPER.md) (architecture, code layout, conventions,
-testing, recipes).
+testing, recipes) · [docs/NOTEBOOK-GIT.md](docs/NOTEBOOK-GIT.md) (committing notebooks without outputs).
 
 ```
 browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend  (NestJS, :4000) ─┬─ PostgreSQL
@@ -51,7 +51,7 @@ backend/    NestJS API (TypeORM/PostgreSQL, socket.io, Jupyter proxy, compute pr
 frontend/   Next.js 14 app router UI (TypeScript, CodeMirror, xterm.js)
 deploy/     nginx and systemd units
 scripts/    gateway.mjs (dev single-origin proxy), smoke-test.mjs, check-i18n.cjs, prepare/install-offline.sh
-docs/       DEPLOY.md (operators), DEVELOPER.md (contributors)
+docs/       DEPLOY.md (operators), DEVELOPER.md (contributors), NOTEBOOK-GIT.md (users)
 offline/    requirements-workspace.txt; filled by prepare-offline.sh (npm-cache, node, wheels; git-ignored)
 data/       runtime data in development (projects, jobs, workspaces; git-ignored)
 ```
