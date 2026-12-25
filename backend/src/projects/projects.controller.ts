@@ -6,6 +6,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Repository } from 'typeorm';
 import { AuthUser, CurrentUser, Public } from '../common/auth';
 import { pageParams, randomToken } from '../common/util';
+import { availableVersion } from '../compute/pythons';
 import { NotificationsService } from '../core/core.services';
 import { NotebookComment, Project, ProjectInvitation, ProjectMember, ProjectRole, ProjectStar, User } from '../entities';
 import { publicUser } from '../users/users.controller';
@@ -87,6 +88,11 @@ export class ProjectsController {
     if (body.visibility !== undefined) patch.visibility = body.visibility === 'public' ? 'public' : 'private';
     if (body.archived !== undefined) patch.archived = !!body.archived;
     if (body.stripNotebookOutputs !== undefined) patch.stripNotebookOutputs = !!body.stripNotebookOutputs;
+    if (body.pythonVersion !== undefined) {
+      const v = body.pythonVersion ? String(body.pythonVersion) : null;
+      if (v && !availableVersion(v)) throw new BadRequestException(`Python ${v} is not installed on this server`);
+      patch.pythonVersion = v;
+    }
     if (body.tags !== undefined) patch.tags = (Array.isArray(body.tags) ? body.tags : []).map((t: any) => String(t).toLowerCase().slice(0, 32)).slice(0, 10);
     if (body.resources !== undefined) {
       patch.resources = { cpu: Number(body.resources.cpu) || undefined, memoryMb: Number(body.resources.memoryMb) || undefined, gpus: Math.max(0, Math.round(Number(body.resources.gpus) || 0)) || undefined };

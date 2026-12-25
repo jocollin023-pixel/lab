@@ -1,13 +1,13 @@
 'use client';
 import { Boxes, Package, RefreshCw, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
 import { InlineJob } from './JobsTab';
 
 export function EnvTab({ project }: { project: any }) {
-  const { t } = useApp();
+  const { t, user } = useApp();
   const act = useAction();
   const [env, setEnv] = useState<any>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -31,8 +31,20 @@ export function EnvTab({ project }: { project: any }) {
     if (j) { setJobId(j.id); setPkgs(''); }
   };
 
+  // Switching the Python version rebuilds the project's .venv with that interpreter
+  const changeVersion = async (v: string) => {
+    const label = v || env.versions?.find((x: any) => x.default)?.id || '';
+    if (!confirm(t('Switch this project to Python {v}? Its environment will be rebuilt and its packages reinstalled from the dependency files.', { v: label }))) return;
+    if (!(await act(() => api.put(`/projects/${project.id}`, { pythonVersion: v || null })))) return;
+    await load();
+    if (project.canExecute) sync(false);
+  };
+
   if (!env) return <div className="center"><span className="spinner" /></div>;
   const can = project.canExecute;
+  const canAdmin = ['owner', 'admin'].includes(project.myRole) || user?.role === 'admin';
+  const versions: any[] = env.versions || [];
+  const defaultVersion = versions.find((v) => v.default)?.id;
   const shown = (env.packages || []).filter((p: any) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
 
   return (
@@ -44,11 +56,23 @@ export function EnvTab({ project }: { project: any }) {
         </div>
         <div className="card-body">
           <dl className="kv mb">
+            <dt>{t('Python version')}</dt>
+            <dd>
+              {canAdmin && versions.length > 1 ? (
+                <select className="py-version" value={env.requestedVersion || ''} onChange={(e) => changeVersion(e.target.value)} style={{ width: 'auto' }}>
+                  <option value="">{t('Platform default (Python {v})', { v: defaultVersion || '?' })}</option>
+                  {versions.map((v) => <option key={v.id} value={v.id}>Python {v.version}</option>)}
+                </select>
+              ) : <span className="mono">Python {env.pythonVersion || '?'}{!env.requestedVersion && <span className="muted"> · {t('platform default')}</span>}</span>}
+            </dd>
             <dt>{t('Interpreter')}</dt><dd className="mono">{env.python || '—'}</dd>
             <dt>{t('Environment')}</dt><dd>{env.hasVenv ? <span className="badge ok">{t('project .venv')}</span> : <span className="badge">{t('platform default')}</span>}</dd>
             <dt>{t('Dependency files')}</dt><dd>{env.files.length ? env.files.map((f: string) => <code key={f} style={{ marginRight: 6 }}>{f}</code>) : <span className="muted">{t('none found')}</span>}</dd>
             <dt>{t('Package index')}</dt><dd>{registry ? <>{registry.url} {registry.reachable ? <span className="badge ok">{t('online')}</span> : <span className="badge err">{t('unreachable')}</span>} {!registry.linked && <Link href="/settings" className="small">{t('Link your registry key')}</Link>}</> : '…'}</dd>
           </dl>
+          {env.versionMismatch && (
+            <div className="alert warn">{t('The environment was made with Python {a}, but the project uses Python {b}. Synchronize it to rebuild it with Python {b}.', { a: env.venvVersion, b: env.pythonVersion })}</div>
+          )}
           {env.files.length > 0 && !env.hasVenv && (
             <div className="alert info">{t('This project has dependency files but no environment yet. Create it to install the dependencies from the private registry.')}</div>
           )}
@@ -66,7 +90,7 @@ export function EnvTab({ project }: { project: any }) {
         <div className="card-head"><h3><Package size={14} /> {t('Install packages')}</h3></div>
         <div className="card-body">
           <p className="muted small">{t('Packages are installed from the private registry into the project environment.')}</p>
-          <input className="mono" placeholder="numpy scipy==1.13.1" value={pkgs} onChange={(e) => setPkgs(e.target.value)} disabled={!can} />
+          <PackageInput value={pkgs} onChange={setPkgs} disabled={!can} onEnter={() => pkgs.trim() && install(false)} />
           <label className="check mt-s"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> {t('Add to requirements.txt')}</label>
           <button className="btn primary mt-s" disabled={!can || !pkgs.trim()} onClick={() => install(false)}>{t('Install')}</button>
           <div className="mt"><Link href="/packages" className="small">{t('Browse the package registry →')}</Link></div>
@@ -93,6 +117,68 @@ export function EnvTab({ project }: { project: any }) {
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The packages box with suggestions from the private registry for the package being typed (the last word):
+ * names, then versions once a version operator follows the name ("numpy==").
+ */
+function PackageInput({ value, onChange, disabled, onEnter }: { value: string; onChange: (v: string) => void; disabled?: boolean; onEnter: () => void }) {
+  const { t } = useApp();
+  const [items, setItems] = useState<{ value: string; label?: string }[]>([]);
+  const [active, setActive] = useState(-1);
+  const [open, setOpen] = useState(false);
+  const seq = useRef(0);
+  const token = value.match(/([^\s,]*)$/)?.[1] || '';
+
+  useEffect(() => {
+    const q = token;
+    const id = ++seq.current;
+    if (!q) { setItems([]); return; }
+    const timer = setTimeout(() => {
+      api.get(`/registry/suggest?q=${encodeURIComponent(q)}`)
+        .then((r: any) => { if (id === seq.current) { setItems(r.items || []); setActive(-1); } })
+        .catch(() => { if (id === seq.current) setItems([]); });
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [token]);
+
+  const pick = (v: string) => {
+    const head = value.slice(0, value.length - token.length);
+    // a bare name gets a space after it, ready for the next package; "name==" stays open for its version
+    onChange(head + v + (/[=<>~!]$/.test(v) ? '' : ' '));
+    setItems([]); setOpen(false);
+  };
+  const shown = open && items.length > 0 && !(items.length === 1 && items[0].value === token);
+
+  return (
+    <div className="suggest-wrap">
+      <input
+        className="mono" placeholder="numpy scipy==1.13.1" value={value} disabled={disabled} autoComplete="off" spellCheck={false}
+        role="combobox" aria-expanded={shown} aria-autocomplete="list" aria-controls="pkg-suggest"
+        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (shown && e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % items.length); }
+          else if (shown && e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a <= 0 ? items.length - 1 : a - 1)); }
+          else if (shown && (e.key === 'Enter' || e.key === 'Tab') && active >= 0) { e.preventDefault(); pick(items[active].value); }
+          else if (e.key === 'Escape') setOpen(false);
+          else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
+        }}
+      />
+      {shown && (
+        <div className="suggest" id="pkg-suggest" role="listbox" aria-label={t('Suggestions')}>
+          {items.map((it, i) => (
+            <div key={it.value} role="option" aria-selected={i === active} className={`suggest-item ${i === active ? 'active' : ''}`}
+              onMouseDown={(e) => { e.preventDefault(); pick(it.value); }} onMouseEnter={() => setActive(i)}>
+              <span className="mono">{it.value}</span>{it.label && <span className="badge accent">{t(it.label)}</span>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

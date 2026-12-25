@@ -113,9 +113,12 @@ export class NotebookKernelsService {
       if (!ws || ws.projectId !== projectId || ws.status !== 'running' || !(await this.workspaces.canUse(user.id, ws.id))) {
         throw new ServiceUnavailableException('Your kernel server is not running');
       }
-      // the notebook's kernelspec if this server has it, else the server's default
+      // the notebook's kernelspec if this server has it, else the server's default. A notebook asking for the
+      // generic "python3" gets the project's own environment (its Python version) when it has been set up.
       const specs = await this.jupyter(ws.id, '/api/kernelspecs').catch(() => null);
-      const name = kernelName && specs?.kernelspecs?.[kernelName] ? kernelName : specs?.default || 'python3';
+      const has = (k?: string) => !!k && !!specs?.kernelspecs?.[k];
+      const project = has('labx-project') ? 'labx-project' : '';
+      const name = has(kernelName) && !(kernelName === 'python3' && project) ? kernelName! : project || specs?.default || 'python3';
       const s = await this.jupyter(ws.id, '/api/sessions', {
         method: 'POST',
         body: JSON.stringify({ path: rel, name: rel.split('/').pop(), type: 'notebook', kernel: { name } }),

@@ -18,6 +18,7 @@ import { RegistryService } from '../registry/registry.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { publicUser } from '../users/users.controller';
 import { pageParams } from '../common/util';
+import { interpreters } from '../compute/pythons';
 
 @Controller('admin')
 @Roles('admin')
@@ -187,6 +188,7 @@ export class AdminController {
       },
       disk, counts: { users, projects, activeJobs, runningWorkspaces: runningWs, forumPosts: posts }, jobsByStatus, nodes, nodeError,
       registry: await this.registry.status(),
+      pythons: interpreters(),
     };
   }
 

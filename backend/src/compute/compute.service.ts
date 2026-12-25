@@ -7,6 +7,7 @@ import { Project } from '../entities';
 import { RegistryService } from '../registry/registry.service';
 import { LocalProvider } from './local.provider';
 import { ComputeProvider } from './provider';
+import { interpreterFor } from './pythons';
 import { SlurmProvider } from './slurm.provider';
 
 const isWin = process.platform === 'win32';
@@ -29,8 +30,9 @@ export class ComputeService {
     return fs.existsSync(path.join(this.venvBin(projectDir), isWin ? 'python.exe' : 'python'));
   }
 
-  pythonFor(projectDir: string) {
-    return this.hasVenv(projectDir) ? path.join(this.venvBin(projectDir), isWin ? 'python.exe' : 'python') : config.compute.python;
+  /** The Python that runs the project's code: its .venv, else the interpreter of the project's Python version */
+  pythonFor(projectDir: string, project?: Project | null) {
+    return this.hasVenv(projectDir) ? path.join(this.venvBin(projectDir), isWin ? 'python.exe' : 'python') : interpreterFor(project).path;
   }
 
   /** Environment for every user process: project venv, pip → private registry, metadata */
@@ -43,6 +45,7 @@ export class ComputeService {
       LABX_PROJECT_NAME: project.name,
       PYTHONUNBUFFERED: '1',
       MPLBACKEND: 'Agg',
+      LABX_PYTHON_VERSION: interpreterFor(project).id,
       ...extra,
     };
     if (this.hasVenv(projectDir)) {
@@ -50,6 +53,10 @@ export class ComputeService {
       env.PATH = this.venvBin(projectDir) + path.delimiter + (process.env.PATH || '');
       // Kernels installed into the project venv (ipykernel install --prefix .venv) appear in the notebook kernel list
       env.JUPYTER_PATH = path.join(projectDir, '.venv', 'share', 'jupyter');
+    } else {
+      // no environment yet: `python` is the project's Python version
+      const interp = interpreterFor(project).path;
+      if (path.isAbsolute(interp)) env.PATH = path.dirname(interp) + path.delimiter + (process.env.PATH || '');
     }
     return env;
   }

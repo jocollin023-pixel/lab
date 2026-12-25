@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Post, Query, Uploade
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser } from '../common/auth';
 import { AuditService, NotificationsService } from '../core/core.services';
+import { config } from '../config';
 import { RegistryService } from './registry.service';
 
 @Controller('registry')
@@ -22,6 +23,12 @@ export class RegistryController {
   packages(@CurrentUser() cu: AuthUser, @Query('repo') repo = 'pypi', @Query('q') q = '', @Query('ecosystem') eco = 'python', @Query('page') page = '1') {
     if (eco === 'node') return this.svc.searchNode(repo, cu.id, q);
     return this.svc.listPython(repo, cu.id, q, Math.max(1, Number(page) || 1));
+  }
+
+  /** Candidates while typing a package to install: names, or versions after "==" (see RegistryService.suggestPython) */
+  @Get('suggest')
+  suggest(@CurrentUser() cu: AuthUser, @Query('q') q = '', @Query('repo') repo?: string) {
+    return this.svc.suggestPython(repo || config.hub.defaultPythonRepo, cu.id, String(q));
   }
 
   @Get('packages/:repo/:name')

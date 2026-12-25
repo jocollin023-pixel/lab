@@ -106,7 +106,7 @@ tar czf labx-offline.tgz -C .. labx
 |---|---|
 | `offline/npm-cache/` | every npm package for both apps, including the Linux SWC compiler used by Next.js |
 | `offline/node/` | the Node.js 20 Linux runtime tarball (`NODE_VERSION`, default 20.18.1) |
-| `offline/wheels/` | Python 3.12 manylinux wheels: the notebook kernel server (`jupyter_server`, `ipykernel`) and the scientific stack |
+| `offline/wheels/` | Python 3.12 manylinux wheels: the notebook kernel server (`jupyter_server`, `ipykernel`) and the scientific stack. Add `EXTRA_PYTHON_VERSIONS="3.11 3.13"` to also fetch them for other versions (§6) |
 
 The UI loads no remote fonts, scripts or images, and Next.js telemetry is turned off. Nothing else is needed
 at run time.
@@ -167,7 +167,8 @@ Edit `/opt/labx/backend/.env`. Real environment variables override the file.
 |---|---|---|
 | `DATA_DIR` | `/srv/labx/data` | Projects, job and workspace directories. With Slurm it must be a **shared filesystem** |
 | `COMPUTE_PROVIDER` | `local` | `local`: processes on the API host. `slurm`: batch jobs and kernel servers in Slurm |
-| `PYTHON_BIN` / `JUPYTER_BIN` | `/opt/labx/python/bin/...` | Interpreter for runs, and the `jupyter` command that starts kernel servers |
+| `PYTHON_BIN` / `JUPYTER_BIN` | `/opt/labx/python/bin/...` | Default interpreter for runs, and the `jupyter` command that starts kernel servers |
+| `PYTHON_VERSIONS` | `/opt/python3.11/bin/python3.11,...` | More Python versions projects can choose (see below). Empty: only `PYTHON_BIN` |
 | `LOCAL_LIMITS` | `systemd` | How the CPU and RAM limits are applied: `systemd`, `prlimit` or `none` (§10) |
 | `SANDBOX` | `auto` | `auto` uses bubblewrap when it works. `bwrap` refuses to start user code without it. `none` turns isolation off (§9) |
 | `EXEC_WRAPPER` | | Extra prefix for every user process, outside the sandbox. Placeholders: `{user} {userId} {projectDir} {cpu} {memMb}` |
@@ -190,6 +191,29 @@ Edit `/opt/labx/backend/.env`. Real environment variables override the file.
 The language (English/Russian), registration, guest access, grades and the
 unsandboxed-terminal switch are **not** in `.env`. They are set in the UI under **Admin → Settings / Grades**
 and stored in the database.
+
+### Several Python versions
+
+Projects use `PYTHON_BIN` (Python 3.12) unless they choose another version in **Environment → Python
+version**. To offer more versions:
+
+1. Install the interpreters on the server, with their `venv` module, for example from your distribution's
+   packages (`python3.11 python3.11-venv`) or a standalone build unpacked under `/opt`. Nothing is downloaded at
+   run time.
+2. List them in `backend/.env`, comma-separated:
+   ```
+   PYTHON_VERSIONS=/usr/bin/python3.11,/opt/python3.13/bin/python3.13
+   ```
+3. Make the packages available for those versions in the private registry. Prepare the bundle with
+   `EXTRA_PYTHON_VERSIONS="3.11 3.13" ./scripts/prepare-offline.sh` and upload `offline/wheels/` to py-node-hub
+   (§14). A project's environment installs `ipykernel` from there so its notebooks run on its version.
+4. Restart the API. **Admin → Monitoring → Control node** lists the versions found, and any path that could not
+   be run.
+
+Each interpreter is asked for its version at start; one per minor version is offered (the first listed wins).
+Switching a project's version rebuilds its `.venv` with that interpreter and reinstalls its dependency files.
+The sandbox (§9) makes every listed interpreter readable automatically. With Slurm (§12), the same paths must
+exist on the compute nodes.
 
 ## 7. nginx and HTTPS
 

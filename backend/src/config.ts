@@ -51,6 +51,8 @@ export const config = {
     /** local | slurm */
     provider: env('COMPUTE_PROVIDER', 'local') as 'local' | 'slurm',
     python: env('PYTHON_BIN', process.platform === 'win32' ? 'python' : 'python3'),
+    /** more Python interpreters projects can choose (paths, comma-separated); see compute/pythons.ts */
+    pythonVersions: env('PYTHON_VERSIONS', ''),
     jupyter: env('JUPYTER_BIN', 'jupyter'),
     portMin: num('JUPYTER_PORT_MIN', 9100),
     portMax: num('JUPYTER_PORT_MAX', 9600),

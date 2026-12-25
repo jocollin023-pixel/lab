@@ -34,6 +34,16 @@ python3.12 -m pip download --dest "$OFF/wheels" \
   --platform "$PY_PLATFORM" --platform manylinux_2_17_x86_64 --platform manylinux_2_28_x86_64 \
   -r "$OFF/requirements-workspace.txt"
 
+# Wheels for the other Python versions projects may use (PYTHON_VERSIONS on the server), e.g.
+#   EXTRA_PYTHON_VERSIONS="3.11 3.13" ./scripts/prepare-offline.sh
+for v in ${EXTRA_PYTHON_VERSIONS:-}; do
+  echo "==> Python $v wheels -> offline/wheels"
+  python3.12 -m pip download --dest "$OFF/wheels" \
+    --only-binary=:all: --python-version "$v" --implementation cp --abi "cp${v/./}" \
+    --platform "$PY_PLATFORM" --platform manylinux_2_17_x86_64 --platform manylinux_2_28_x86_64 \
+    -r "$OFF/requirements-workspace.txt"
+done
+
 echo
 echo "Done. Sizes:"; du -sh "$OFF"/npm-cache "$OFF"/node "$OFF"/wheels
 echo "Optional: upload offline/wheels into the py-node-hub 'pypi' repository so users can pip install them too:"

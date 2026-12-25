@@ -95,7 +95,7 @@ export class JobsService implements OnModuleInit {
     if (kind === 'python') {
       const [script, ...args] = splitArgs(command);
       if (!script.endsWith('.py') && !script.startsWith('-m')) throw new BadRequestException('Python jobs run a .py file (or "-m module")');
-      argv = [this.compute.pythonFor(projectDir), script, ...args];
+      argv = [this.compute.pythonFor(projectDir, a.project), script, ...args];
     } else {
       argv = process.platform === 'win32' ? ['cmd', '/c', command] : ['bash', '-lc', command];
     }

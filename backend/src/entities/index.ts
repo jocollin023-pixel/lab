@@ -85,6 +85,8 @@ export class Project {
   @Column({ length: 64, default: 'main' }) defaultBranch: string;
   /** Git stores notebooks without outputs (git/nbstrip.ts) */
   @Column({ default: true }) stripNotebookOutputs: boolean;
+  /** Python version ("3.11") of the project's environment; null: the platform default (compute/pythons.ts) */
+  @Column({ type: 'varchar', length: 16, nullable: true }) pythonVersion: string | null;
   /** Requested resources for workspaces / jobs: { cpu, memoryMb, gpus } */
   @Column({ type: 'jsonb', default: {} }) resources: { cpu?: number; memoryMb?: number; gpus?: number };
   @Column({ type: 'text', array: true, default: '{}' }) tags: string[];

@@ -5,11 +5,16 @@ import * as path from 'path';
 import { AuthUser, CurrentUser } from '../common/auth';
 import { config } from '../config';
 import { ComputeService } from '../compute/compute.service';
+import { interpreterFor, interpreters, minorOf, venvVersion } from '../compute/pythons';
+import { Project } from '../entities';
 import { JobsService } from '../jobs/jobs.service';
 import { ProjectsService } from '../projects/projects.service';
 import { RunsService } from './runs.service';
 
 const isWin = process.platform === 'win32';
+/** A path as one shell word (cmd on Windows, sh elsewhere) */
+const shWord = (s: string) => (isWin ? `"${s}"` : `'${s.replace(/'/g, `'\\''`)}'`);
+
 const PKG_RE = /^[A-Za-z0-9][A-Za-z0-9._\-\[\],<>=!~ ]*$/;
 
 @Controller('projects/:id')
@@ -52,11 +57,11 @@ export class ExecutionController {
 
   @Get('environment')
   async environment(@CurrentUser() cu: AuthUser, @Param('id') id: string) {
-    await this.projects.require(cu, id, 'viewer');
+    const a = await this.projects.require(cu, id, 'viewer');
     const dir = this.projects.dir(id);
     const files = ['requirements.txt', 'pyproject.toml', 'setup.cfg', 'setup.py', 'environment.yml'].filter((f) => fs.existsSync(path.join(dir, f)));
     const hasVenv = this.compute.hasVenv(dir);
-    const python = this.compute.pythonFor(dir);
+    const python = this.compute.pythonFor(dir, a.project);
     const run = (args: string[]) => new Promise<string>((resolve) => {
       execFile(python, args, { cwd: dir, timeout: 20_000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => resolve(err ? '' : out));
     });
@@ -65,40 +70,52 @@ export class ExecutionController {
     try { packages = JSON.parse(list); } catch {}
     let requirements = '';
     if (files.includes('requirements.txt')) requirements = fs.readFileSync(path.join(dir, 'requirements.txt'), 'utf8');
-    return { files, hasVenv, python: version.trim(), packages, requirements, scope: hasVenv ? 'project' : 'system' };
+    const v = this.versionState(dir, a.project);
+    return {
+      files, hasVenv, python: version.trim(), packages, requirements, scope: hasVenv ? 'project' : 'system',
+      // Python versions: the project's choice, the version its .venv was made with, and what the server offers
+      pythonVersion: v.selected, requestedVersion: a.project.pythonVersion || null, venvVersion: v.venv, versionMismatch: v.mismatch,
+      versions: interpreters().filter((p) => p.available).map((p) => ({ id: p.id, version: p.version, default: p.default })),
+    };
   }
 
   /** Create / synchronise the project's virtual environment from its dependency files (runs as a job) */
   @Post('environment/sync')
   async sync(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
-    await this.projects.requireExecute(cu, id);
+    const a = await this.projects.requireExecute(cu, id);
     const dir = this.projects.dir(id);
+    const interp = interpreterFor(a.project);
+    // a .venv made with another Python version than the project's is rebuilt
+    const recreate = !!body?.recreate || this.versionState(dir, a.project).mismatch;
     const pip = isWin ? '.venv\\Scripts\\python -m pip' : '.venv/bin/python -m pip';
     const py = isWin ? '.venv\\Scripts\\python' : '.venv/bin/python';
     const steps: string[] = [];
-    if (body?.recreate && this.compute.hasVenv(dir)) steps.push(isWin ? 'rmdir /s /q .venv' : 'rm -rf .venv');
-    if (body?.recreate || !this.compute.hasVenv(dir)) steps.push(`${config.compute.python} -m venv --system-site-packages .venv`);
+    if (recreate && this.compute.hasVenv(dir)) steps.push(isWin ? 'rmdir /s /q .venv' : 'rm -rf .venv');
+    if (recreate || !this.compute.hasVenv(dir)) steps.push(`${shWord(interp.path)} -m venv --system-site-packages .venv`);
     if (fs.existsSync(path.join(dir, 'requirements.txt'))) steps.push(`${pip} install -r requirements.txt`);
     if (fs.existsSync(path.join(dir, 'pyproject.toml')) || fs.existsSync(path.join(dir, 'setup.cfg')) || fs.existsSync(path.join(dir, 'setup.py'))) {
       if (body?.installProject !== false && (fs.existsSync(path.join(dir, 'setup.py')) || /\[project\]|\[build-system\]/.test(this.read(dir, 'pyproject.toml')) || fs.existsSync(path.join(dir, 'setup.cfg')))) {
         steps.push(`${pip} install -e .`);
       }
     }
-    // Register the venv as a Jupyter kernel visible in this project's workspaces (best effort)
+    // Register the venv as a Jupyter kernel visible in this project's workspaces (best effort). Another Python
+    // version than the kernel server's needs its own ipykernel, from the registry.
+    steps.push(`(${py} -c "import ipykernel" || ${pip} install ipykernel || echo ipykernel not available)`);
     const kernel = `${py} -m ipykernel install --prefix .venv --name labx-project --display-name "Python (project .venv)"`;
-    steps.push(isWin ? `(${kernel}) || echo ipykernel not available` : `(${kernel}) || echo "ipykernel not available in the registry - project kernel not registered"`);
-    return this.jobs.submit(cu, { projectId: id, name: 'Environment sync', kind: 'shell', command: steps.join(' && '), timeLimitMin: 60 }, { forceLocal: true });
+    // grouped, so the fallback only covers this step: a failure earlier in the chain still fails the job
+    steps.push(isWin ? `((${kernel}) || echo ipykernel not available)` : `((${kernel}) || echo "ipykernel not available in the registry - project kernel not registered")`);
+    return this.jobs.submit(cu, { projectId: id, name: interp.id ? `Environment sync (Python ${interp.id})` : 'Environment sync', kind: 'shell', command: steps.join(' && '), timeLimitMin: 60 }, { forceLocal: true });
   }
 
   /** pip install packages into the project environment (and optionally record them in requirements.txt) */
   @Post('environment/install')
   async install(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
-    await this.projects.requireExecute(cu, id);
+    const a = await this.projects.requireExecute(cu, id);
     const pkgs = String(body.packages || '').split(/[\s,]+/).filter(Boolean);
     if (!pkgs.length || pkgs.some((p) => !PKG_RE.test(p))) throw new BadRequestException('Invalid package specification');
     const dir = this.projects.dir(id);
     const steps: string[] = [];
-    if (!this.compute.hasVenv(dir)) steps.push(`${config.compute.python} -m venv --system-site-packages .venv`);
+    if (!this.compute.hasVenv(dir)) steps.push(`${shWord(interpreterFor(a.project).path)} -m venv --system-site-packages .venv`);
     const quoted = pkgs.map((p) => (isWin ? `"${p}"` : `'${p}'`)).join(' ');
     const venvPy = isWin ? '.venv\\Scripts\\python' : '.venv/bin/python';
     steps.push(body.uninstall ? `${venvPy} -m pip uninstall -y ${quoted}` : `${venvPy} -m pip install ${quoted}`);
@@ -110,6 +127,13 @@ export class ExecutionController {
       if (add.length) fs.writeFileSync(reqFile, (cur && !cur.endsWith('\n') ? cur + '\n' : cur) + add.join('\n') + '\n');
     }
     return this.jobs.submit(cu, { projectId: id, name: `${body.uninstall ? 'pip uninstall' : 'pip install'} ${pkgs.join(' ')}`.slice(0, 128), kind: 'shell', command: steps.join(' && '), timeLimitMin: 30 }, { forceLocal: true });
+  }
+
+  /** The project's Python version, its .venv's version, and whether they differ */
+  private versionState(dir: string, project: Project) {
+    const selected = interpreterFor(project).id;
+    const venv = this.compute.hasVenv(dir) ? venvVersion(path.join(dir, '.venv')) : '';
+    return { selected, venv, mismatch: !!(venv && selected && minorOf(venv) !== selected) };
   }
 
   private read(dir: string, f: string) {

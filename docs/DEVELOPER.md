@@ -279,6 +279,24 @@ Every way of running code ends in a `ComputeProvider` ([compute/provider.ts](../
 | Batch job | jobs/jobs.service | `submit(JobSpec)` → local detached process or `sbatch` |
 | Notebook kernel server ("workspace") | workspaces/workspaces.service | `startWorkspace(...)` → jupyter_server |
 
+**Python versions** ([compute/pythons.ts](../backend/src/compute/pythons.ts)). `interpreters()` probes `PYTHON_BIN`
+and every path in `PYTHON_VERSIONS` once and keeps one per minor version. A project stores its choice in
+`project.pythonVersion` ("3.11"; null is the default). `interpreterFor(project)` returns the interpreter, or the
+default when that version is not installed.
+
+- `ComputeService.pythonFor(dir, project)`: the project's `.venv` Python if there is one, else that interpreter.
+  Without a venv, `env()` also puts the interpreter's directory first on `PATH` (the terminal's `python`) and sets
+  `LABX_PYTHON_VERSION`.
+- Environment sync creates the venv with `interpreterFor(project)`. A venv whose `pyvenv.cfg` version differs from
+  the project's is rebuilt (`versionMismatch` in `GET …/environment`). The sync also installs `ipykernel` into the venv
+  and registers the `labx-project` kernel. A notebook asking for the generic `python3` kernel then gets that kernel
+  (collab/notebook-kernels.ts).
+- The sandbox binds every available interpreter's prefix read-only (`runtimeDirs()`).
+
+**Package suggestions.** `GET /api/registry/suggest?q=` returns names from the registry's simple index (cached
+for a minute per repository and token), or a package's versions once `q` has a version operator (`numpy==1.2`). The
+Environment tab's `PackageInput` asks for them as the user types the last word of the box.
+
 [compute/sandbox.ts](../backend/src/compute/sandbox.ts) builds the bubblewrap command line:
 
 - `sandboxArgv(argv, opts)` takes `projectDir` read/write, plus extra `rw` and `ro` paths and `devices` (GPUs).

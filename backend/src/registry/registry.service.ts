@@ -52,6 +52,51 @@ function cmpVersion(a: string, b: string) {
 export class RegistryService {
   constructor(@InjectRepository(User) private users: Repository<User>) {}
 
+  /** Package names of a Python repository, per repository and token, kept for a minute (suggestions while typing) */
+  private indexCache = new Map<string, { at: number; names: Promise<string[] | null> }>();
+
+  private pythonIndex(repo: string, token: string | null): Promise<string[] | null> {
+    const key = `${repo}|${token || ''}`;
+    const hit = this.indexCache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return hit.names;
+    const names = (async () => {
+      const r = await this.fetchHub(`/python/${repo}/simple/`, token);
+      if (!r.ok) return null;
+      const html = await r.text();
+      return [...html.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => decodeHtml(m[1]).trim());
+    })().catch(() => null);
+    this.indexCache.set(key, { at: Date.now(), names });
+    if (this.indexCache.size > 200) this.indexCache.delete(this.indexCache.keys().next().value!);
+    return names;
+  }
+
+  /**
+   * Candidates for what is being typed in a pip install box: package names ("num" → numpy, numexpr…), or, after
+   * a version operator, that package's versions ("numpy==1.2" → numpy==1.26.4…). Never throws: an unreachable
+   * registry gives no suggestions.
+   */
+  async suggestPython(repo: string, userId: string | undefined, q: string, limit = 10): Promise<{ items: { value: string; label?: string }[] }> {
+    q = q.trim();
+    if (!q || !/^[\w-]+$/.test(repo) || q.length > 120) return { items: [] };
+    const spec = q.match(/^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*(===|==|>=|<=|~=|!=|>|<)\s*([\w.+!*-]*)$/);
+    if (spec) {
+      const [, name, extras = '', op, typed] = spec;
+      const pkg: any = await this.pythonPackage(repo, name, userId).catch(() => null);
+      const versions: string[] = (pkg?.versions || []).filter((v: string) => v.startsWith(typed));
+      return { items: versions.slice(0, limit).map((v) => ({ value: `${pkg.name || name}${extras}${op}${v}`, label: v === pkg.latest ? 'latest' : undefined })) };
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(q)) return { items: [] };
+    const names = await this.pythonIndex(repo, await this.userToken(userId));
+    if (!names) return { items: [] };
+    const n = normalize(q);
+    const scored = names.map((name) => {
+      const k = normalize(name);
+      return { name, rank: k === n ? 0 : k.startsWith(n) ? 1 : k.includes(n) ? 2 : -1, len: k.length };
+    }).filter((x) => x.rank >= 0);
+    scored.sort((a, b) => a.rank - b.rank || a.len - b.len || a.name.localeCompare(b.name));
+    return { items: scored.slice(0, limit).map((x) => ({ value: x.name })) };
+  }
+
   async userToken(userId?: string | null): Promise<string | null> {
     if (!userId) return null;
     const u = await this.users.createQueryBuilder('u').addSelect('u.hubTokenEnc').where('u.id = :id', { id: userId }).getOne();

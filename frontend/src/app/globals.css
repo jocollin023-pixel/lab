@@ -563,3 +563,9 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 .chat-compose .row { align-items: flex-end; gap: 8px; }
 .chat-context { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-family: var(--mono); font-size: 11px; }
 @media (min-width: 1200px) { body.chat-open .main { margin-right: min(380px, 100vw); } }
+
+/* suggestions under an input (package names in the Environment tab) */
+.suggest-wrap { position: relative; }
+.suggest { position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 4px); background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,.18)); max-height: 260px; overflow: auto; padding: 4px; }
+.suggest-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.suggest-item.active { background: var(--accent-soft); }

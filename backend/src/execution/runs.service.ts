@@ -63,7 +63,7 @@ export class RunsService implements OnModuleInit {
     await this.resources.assertStorage(user.id, quota);
     const res = this.compute.resources(a.project, quota);
     const ctx = { userId: user.id, username: user.username, projectDir, ...res, env: {} };
-    const argv = this.compute.local.limitArgv([this.compute.pythonFor(projectDir), '-u', rel, ...splitArgs(String(body.args || ''))], ctx);
+    const argv = this.compute.local.limitArgv([this.compute.pythonFor(projectDir, a.project), '-u', rel, ...splitArgs(String(body.args || ''))], ctx);
     // interactive runs get no GPU (GPUs go to jobs and notebook kernels, which reserve them)
     const env = userEnv({ ...(await this.compute.env(user, a.project, projectDir)), ...gpuEnv([]) });
     const proc = spawn(argv[0], argv.slice(1), { cwd: projectDir, env, detached: process.platform !== 'win32', windowsHide: true });

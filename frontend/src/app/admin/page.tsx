@@ -72,6 +72,21 @@ function Overview() {
             <div className="mt small">{t('Memory')}: {bytes(memUsed)} / {bytes(m.host.memTotal)}</div>
             <Meter value={memUsed} max={m.host.memTotal} />
             {m.disk && <><div className="mt small">{t('Data disk')}: {bytes(m.disk.totalBytes - m.disk.freeBytes)} / {bytes(m.disk.totalBytes)}</div><Meter value={m.disk.totalBytes - m.disk.freeBytes} max={m.disk.totalBytes} /></>}
+            {m.pythons && (
+              <>
+                <h4 className="mt">{t('Python versions')}</h4>
+                <div className="list admin-pythons">
+                  {m.pythons.map((p: any) => (
+                    <div key={p.path} className="list-item" title={p.error || p.path}>
+                      <span className="mono">{p.available ? `Python ${p.version}` : '—'}</span>
+                      {p.default && <span className="badge accent">{t('default')}</span>}
+                      {!p.available && <span className="badge err">{t('unavailable')}</span>}
+                      <div className="muted small mono" style={{ wordBreak: 'break-all' }}>{p.path}{p.error ? ` · ${p.error}` : ''}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
         <div className="card" style={{ gridColumn: 'span 2' }}>

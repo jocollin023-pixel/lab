@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { config } from '../config';
 import { NBSTRIP_FILES } from '../git/nbstrip';
+import { interpreters } from './pythons';
 
 /**
  * Isolation of user code (terminal, script runs, jobs, notebook kernel servers).
@@ -91,7 +92,8 @@ function systemBinds(remote = false): string[] {
 /** Directory trees of the interpreters user code needs (when they live outside /usr) */
 function runtimeDirs(): string[] {
   const dirs = new Set<string>();
-  for (const bin of [config.compute.python, config.compute.jupyter]) {
+  // every Python version projects can use (PYTHON_BIN and PYTHON_VERSIONS), and the kernel server
+  for (const bin of [config.compute.python, ...interpreters().filter((p) => p.available).map((p) => p.path), config.compute.jupyter]) {
     const abs = path.isAbsolute(bin) ? bin : process.platform === 'linux' ? which(bin) : '';
     if (!abs || abs.startsWith('/usr/')) continue;
     // <prefix>/bin/python → <prefix> (a venv or a standalone Python installation)

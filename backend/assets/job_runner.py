@@ -56,6 +56,11 @@ def main():
     else:
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
 
+    if os.name == "nt" and len(cmd) == 3 and cmd[0].lower() in ("cmd", "cmd.exe") and cmd[1].lower() == "/c":
+        # A shell command on Windows: give cmd the line verbatim. As a list, subprocess would escape the
+        # command's own quotes (\"), and a quoted program path would no longer be found.
+        cmd = 'cmd /d /s /c "%s"' % cmd[2]
+
     try:
         child = subprocess.Popen(cmd, cwd=a.cwd, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=env, **kwargs)
     except Exception as e:  # command not found etc.
