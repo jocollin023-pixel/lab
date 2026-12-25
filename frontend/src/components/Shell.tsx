@@ -121,24 +121,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {/* pages put their own header here (see TopbarPortal) */}
         <div id="topbar-slot" className="topbar-slot" />
         <div className="topbar-right">
-        <button className="btn ghost icon" onClick={toggleTheme} title={theme === 'dark' ? t('Light theme') : t('Dark theme')}>
-          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-        </button>
         {user ? (
           <>
-            <Link href="/notifications" className="btn ghost icon" style={{ position: 'relative' }} title={t('Notifications')}>
-              <Bell size={17} />
-              {unread > 0 && <span className="dot err" style={{ position: 'absolute', top: 6, right: 6 }} />}
-            </Link>
-            <Dropdown trigger={<button className="btn ghost" style={{ paddingLeft: 4 }}><Avatar name={user.username} /> <span className="username">{user.username}</span></button>}>
+            <Dropdown trigger={
+              <button className="btn ghost user-menu-btn" style={{ paddingLeft: 4 }} title={unread > 0 ? t('{n} unread notifications', { n: unread }) : undefined}>
+                <span className="user-avatar"><Avatar name={user.username} />{unread > 0 && <span className="dot err user-unread-dot" />}</span>
+                <span className="username">{user.username}</span>
+              </button>
+            }>
               <Link href={`/u/${user.username}`}><UserRound size={15} /> {t('Profile')}</Link>
+              <Link href="/notifications"><Bell size={15} /> {t('Notifications')}{unread > 0 && <span className="menu-count">{unread > 99 ? '99+' : unread}</span>}</Link>
               <Link href="/settings"><Settings size={15} /> {t('Settings')}</Link>
+              <button onClick={toggleTheme}>{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />} {theme === 'dark' ? t('Light theme') : t('Dark theme')}</button>
               <div className="sep" />
               <button onClick={logout} className="danger"><LogOut size={15} /> {t('Log out')}</button>
             </Dropdown>
           </>
         ) : (
           <>
+            <button className="btn ghost icon" onClick={toggleTheme} title={theme === 'dark' ? t('Light theme') : t('Dark theme')}>
+              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
             <Link href="/login" className="btn">{t('Log in')}</Link>
             {settings.registrationOpen && <Link href="/register" className="btn primary">{t('Sign up')}</Link>}
           </>

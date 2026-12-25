@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityTab } from '@/components/project/ActivityTab';
 import { ChatPanel } from '@/components/project/ChatPanel';
 import { CodeTab } from '@/components/project/CodeTab';
@@ -43,6 +43,30 @@ function ProjectPage() {
   const chat = useProjectChat(project?.canChat ? project.id : null);
   useEffect(() => { load(); }, [load]);
 
+  // Tabs show their names when the top bar has room, otherwise only icons (the bar never scrolls).
+  // Measured, because the room depends on the project and user names: collapse when the row overflows,
+  // expand again once it has the width the labelled tabs needed.
+  // (callback ref: the bar is rendered through a portal that mounts after this page)
+  const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
+  const [compactTabs, setCompactTabs] = useState(false);
+  const neededRef = useRef(0);
+  const checkBar = useCallback(() => {
+    if (!barEl) return;
+    setCompactTabs((compact) => {
+      if (!compact && barEl.scrollWidth > barEl.clientWidth + 1) { neededRef.current = barEl.scrollWidth; return true; }
+      if (compact && neededRef.current && barEl.clientWidth >= neededRef.current) return false;
+      return compact;
+    });
+  }, [barEl]);
+  useLayoutEffect(() => {
+    if (!barEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(checkBar);
+    ro.observe(barEl);
+    return () => ro.disconnect();
+  }, [barEl, checkBar]);
+  // the tabs or names can change without the bar resizing
+  useLayoutEffect(() => { checkBar(); });
+
   const setTab = (tb: Tab) => {
     setTabState(tb);
     const params = new URLSearchParams(window.location.search);
@@ -71,28 +95,17 @@ function ProjectPage() {
   return (
     <div className="page wide">
       <TopbarPortal>
-      <div className="proj-bar">
+      <div className="proj-bar" ref={setBarEl}>
         {project.visibility === 'public' ? <Globe size={18} className="muted" /> : <Lock size={18} className="muted" />}
-        <div className="proj-bar-title">
+        <div className="proj-bar-title" title={[`${project.owner?.username} / ${project.name}`, project.description, project.forkedFrom && `${t('forked from')} ${project.forkedFrom.name}`].filter(Boolean).join('\n')}>
           <h1>
-            <UserLink user={project.owner} /> <span className="muted">/</span> {project.name}
+            {project.name}
             {project.archived && <span className="badge warn" style={{ marginLeft: 8 }}>{t('archived')}</span>}
           </h1>
-          <div className="sub small">
-            {project.description || t('No description')}
-            {project.forkedFrom && <> · {t('forked from')} <Link href={`/projects/${project.forkedFrom.id}`}>{project.forkedFrom.name}</Link></>}
-          </div>
+          <div className="proj-role">{t(role || 'viewer')}</div>
         </div>
-        <div className="proj-bar-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} iconOnly /></div>
+        <div className="proj-bar-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} iconOnly={compactTabs} /></div>
         <div className="proj-bar-actions">
-          <span className="badge proj-role">{t(role || 'viewer')}</span>
-          {chat && (
-            <button className={`btn sm chat-toggle ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen((o) => !o)} title={t('Project chat')}>
-              <MessageCircle size={14} /> <span className="btn-label">{t('Chat')}</span>
-              {chat.online.length > 1 && <span className="chat-online-count" title={chat.online.map((u) => u.username).join(', ')}>{chat.online.length}</span>}
-              {chat.unread > 0 && !chatOpen && <span className="chat-unread">{chat.unread > 99 ? '99+' : chat.unread}</span>}
-            </button>
-          )}
           {project.visibility === 'public' && <Link className="btn sm" href={`/forum/new?projectId=${project.id}`}><MessagesSquare size={14} /> <span className="btn-label">{t('Discuss')}</span></Link>}
           {user && (
             <button className="btn sm" onClick={async () => { const r = await act(() => api.post(`/projects/${id}/star`)); if (r) setProject({ ...project, starred: r.starred, starCount: project.starCount + (r.starred ? 1 : -1) }); }}>
@@ -108,6 +121,13 @@ function ProjectPage() {
       </TopbarPortal>
 
       {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} onActiveFile={setActiveFile} />}
+      {chat && !chatOpen && (
+        <button className="chat-fab" onClick={() => setChatOpen(true)} title={t('Project chat')} aria-label={t('Project chat')}>
+          <MessageCircle size={22} />
+          {chat.unread > 0 && <span className="chat-unread">{chat.unread > 99 ? '99+' : chat.unread}</span>}
+          {chat.unread === 0 && chat.online.length > 1 && <span className="chat-online-count" title={chat.online.map((u) => u.username).join(', ')}>{chat.online.length}</span>}
+        </button>
+      )}
       {chat && chatOpen && (
         <ChatPanel
           chat={chat}

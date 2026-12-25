@@ -125,15 +125,16 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .proj-bar svg { flex-shrink: 0; }
 .proj-bar-title { min-width: 0; line-height: 1.25; }
 .proj-bar-title h1 { margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.proj-bar-title .sub { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.proj-bar-title { flex: 0 1 auto; max-width: 320px; }
-.proj-bar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.proj-bar-title .proj-role { color: var(--text-3); font-size: 11px; line-height: 1.2; text-transform: capitalize; }
+.proj-bar-title { flex: 0 1 auto; max-width: 320px; min-width: 110px; }
+.proj-bar-actions { margin-left: 8px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 /* icon tabs, in the same row; the active tab's underline sits on the top bar's border */
-.proj-bar-tabs { align-self: stretch; display: flex; flex-shrink: 0; margin-left: 8px; }
+/* tabs are aligned right, next to the buttons */
+.proj-bar-tabs { align-self: stretch; display: flex; flex-shrink: 0; margin-left: auto; padding-left: 8px; }
+.proj-bar-tabs .tabs:not(.icon-only) button { padding: 0 10px; }
 .proj-bar-tabs .tabs { border-bottom: 0; margin: 0 0 -1px; align-items: stretch; overflow: visible; }
 .proj-bar-tabs .tabs button { flex-shrink: 0; }
 /* never scroll: on narrower windows drop the description, the role and the button texts first */
-@media (max-width: 1280px) { .proj-bar-title .sub, .proj-bar-actions .proj-role { display: none; } }
 @media (max-width: 1050px) { .topbar-right .btn .username { display: none; } }
 @media (max-width: 1150px) { .proj-bar-actions .btn-label { display: none; } .tabs.icon-only button { padding: 0 8px; } }
 .tabs.icon-only button { padding: 0 11px; }
@@ -509,8 +510,15 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 .grade-reason { white-space: pre-wrap; background: var(--bg-sunken); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 13px; }
 
 /* ---------- project chat ---------- */
-.chat-toggle { position: relative; }
-.chat-toggle.active { background: var(--bg-active); color: var(--accent); border-color: var(--accent); }
+/* floating chat button (project pages) */
+.chat-fab { position: fixed; right: 24px; bottom: 24px; z-index: 50; width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-text, #fff); box-shadow: var(--shadow-lg); display: grid; place-items: center; cursor: pointer; transition: transform .12s ease; }
+.chat-fab:hover { transform: scale(1.06); }
+.chat-fab .chat-unread, .chat-fab .chat-online-count { position: absolute; top: -4px; right: -4px; border: 2px solid var(--bg); }
+.chat-fab .chat-online-count { background: var(--ok); color: #fff; }
+/* user menu: unread notifications */
+.user-avatar { position: relative; display: inline-flex; }
+.user-unread-dot { position: absolute; top: -1px; right: -1px; border: 2px solid var(--bg-elev); box-sizing: content-box; }
+.menu .menu-count { margin-left: auto; background: var(--accent); color: var(--accent-text, #fff); border-radius: 9px; font-size: 11px; padding: 0 7px; line-height: 17px; }
 .chat-online-count { background: var(--ok-soft); color: var(--ok); border-radius: 9px; font-size: 11px; padding: 0 6px; line-height: 16px; }
 .chat-unread { background: var(--err, #e03131); color: #fff; border-radius: 9px; font-size: 11px; padding: 0 6px; line-height: 16px; font-weight: 600; }
 .chat-panel { position: fixed; top: var(--topbar-h); right: 0; bottom: 0; width: min(380px, 100vw); z-index: 55; background: var(--bg-elev); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: chat-in .16s ease; }

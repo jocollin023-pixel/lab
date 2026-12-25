@@ -756,4 +756,5 @@ export const ru: Record<string, string> = {
   'Enter to send, Shift+Enter for a new line': 'Enter — отправить, Shift+Enter — новая строка',
   'Reconnecting…': 'Переподключение…',
   'Send': 'Отправить',
+  '{n} unread notifications': 'Непрочитанных уведомлений: {n}',
 };
