@@ -105,6 +105,14 @@ function ProjectPage() {
           <div className="proj-role">{t(role || 'viewer')}</div>
         </div>
         <div className="proj-bar-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} iconOnly={compactTabs} /></div>
+        {chat && (
+          <button className={`btn sm chat-toggle ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen((o) => !o)}
+            title={t('Project chat')} aria-label={t('Project chat')} aria-pressed={chatOpen}>
+            <MessageCircle size={14} />{!compactTabs && <span>{t('Chat')}</span>}
+            {chat.unread > 0 && !chatOpen && <span className="chat-unread">{chat.unread > 99 ? '99+' : chat.unread}</span>}
+            {!(chat.unread > 0 && !chatOpen) && chat.online.length > 1 && <span className="chat-online-count" title={chat.online.map((u) => u.username).join(', ')}>{chat.online.length}</span>}
+          </button>
+        )}
         <div className="proj-bar-actions">
           {project.visibility === 'public' && <Link className="btn sm" href={`/forum/new?projectId=${project.id}`}><MessagesSquare size={14} /> <span className="btn-label">{t('Discuss')}</span></Link>}
           {user && (
@@ -121,13 +129,6 @@ function ProjectPage() {
       </TopbarPortal>
 
       {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} onActiveFile={setActiveFile} />}
-      {chat && !chatOpen && (
-        <button className="chat-fab" onClick={() => setChatOpen(true)} title={t('Project chat')} aria-label={t('Project chat')}>
-          <MessageCircle size={22} />
-          {chat.unread > 0 && <span className="chat-unread">{chat.unread > 99 ? '99+' : chat.unread}</span>}
-          {chat.unread === 0 && chat.online.length > 1 && <span className="chat-online-count" title={chat.online.map((u) => u.username).join(', ')}>{chat.online.length}</span>}
-        </button>
-      )}
       {chat && chatOpen && (
         <ChatPanel
           chat={chat}

@@ -510,11 +510,9 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 .grade-reason { white-space: pre-wrap; background: var(--bg-sunken); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 13px; }
 
 /* ---------- project chat ---------- */
-/* floating chat button (project pages) */
-.chat-fab { position: fixed; right: 24px; bottom: 24px; z-index: 50; width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-text, #fff); box-shadow: var(--shadow-lg); display: grid; place-items: center; cursor: pointer; transition: transform .12s ease; }
-.chat-fab:hover { transform: scale(1.06); }
-.chat-fab .chat-unread, .chat-fab .chat-online-count { position: absolute; top: -4px; right: -4px; border: 2px solid var(--bg); }
-.chat-fab .chat-online-count { background: var(--ok); color: #fff; }
+/* chat button in the project top bar, after the tabs */
+.chat-toggle { position: relative; flex-shrink: 0; gap: 6px; }
+.chat-toggle.active { background: var(--bg-active); color: var(--accent); border-color: var(--accent); }
 /* user menu: unread notifications */
 .user-avatar { position: relative; display: inline-flex; }
 .user-unread-dot { position: absolute; top: -1px; right: -1px; border: 2px solid var(--bg-elev); box-sizing: content-box; }
