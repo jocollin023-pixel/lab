@@ -249,8 +249,16 @@ Every way of running code ends in a `ComputeProvider` ([compute/provider.ts](../
 - `sandboxMode()` reports `bwrap` or `none`. It is detected once, and `SANDBOX=bwrap` makes a missing sandbox an error.
 
 LocalProvider's `limitArgv(argv, ctx)` applies the order *limits → EXEC_WRAPPER → sandbox → command*.
-Limits come from `systemd-run --scope` or `prlimit`. The Slurm provider applies only `EXEC_WRAPPER`. Adding the
-sandbox there is an open task (DEPLOY.md §12).
+Limits come from `systemd-run --scope` or `prlimit`.
+
+The Slurm provider cannot inspect the compute node, so it uses `sandboxScript(command, opts, prefix)`. That
+emits bash lines for the sbatch script, which:
+- check bubblewrap on the node at run time;
+- build the same bwrap options (`boxArgs(opts, remote = true)`, which binds system directories "if present");
+- then `exec` the command, refuse with exit code 98 (`SANDBOX=bwrap`), or warn and run (`auto`).
+
+Slurm sets CPU, memory and time limits. Scripts use `#SBATCH --export=NONE` and export only `baseUserEnv()`
+plus the platform variables.
 
 `assets/job_runner.py` runs inside the sandbox for jobs. It writes `status.json`, which records the state,
 the exit code and the times. Because of that file, jobs survive API restarts.

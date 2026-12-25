@@ -63,10 +63,15 @@ function worksBwrap(): boolean {
   } catch { return false; }
 }
 
-/** The operating system, read-only. Merged-/usr symlinks (/bin → usr/bin) are recreated as symlinks. */
-function systemBinds(): string[] {
+/**
+ * The operating system, read-only. Merged-/usr symlinks (/bin → usr/bin) are recreated as symlinks.
+ * `remote`: the command runs on another machine (a Slurm node) whose layout this host cannot inspect, so
+ * every directory is bound "if present" (a symlinked /bin is then bound as a directory, which works the same).
+ */
+function systemBinds(remote = false): string[] {
   const out: string[] = ['--ro-bind', '/usr', '/usr'];
   for (const d of ['/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32']) {
+    if (remote) { out.push('--ro-bind-try', d, d); continue; }
     let st: fs.Stats;
     try { st = fs.lstatSync(d); } catch { continue; }
     if (st.isSymbolicLink()) out.push('--symlink', fs.readlinkSync(d), d);
@@ -86,7 +91,7 @@ function systemBinds(): string[] {
 function runtimeDirs(): string[] {
   const dirs = new Set<string>();
   for (const bin of [config.compute.python, config.compute.jupyter]) {
-    const abs = path.isAbsolute(bin) ? bin : which(bin);
+    const abs = path.isAbsolute(bin) ? bin : process.platform === 'linux' ? which(bin) : '';
     if (!abs || abs.startsWith('/usr/')) continue;
     // <prefix>/bin/python → <prefix> (a venv or a standalone Python installation)
     const prefix = path.dirname(path.dirname(abs));
@@ -100,15 +105,12 @@ function runtimeDirs(): string[] {
   return [...dirs];
 }
 
-/** Prefix argv so it runs isolated. Without a sandbox it is returned unchanged. */
-export function sandboxArgv(argv: string[], o: SandboxOptions): string[] {
-  if (sandboxMode() !== 'bwrap') return argv;
-  const box: string[] = [bwrapPath, ...systemBinds()];
+/** bubblewrap options (without the bwrap command itself and without device files) */
+function boxArgs(o: SandboxOptions, remote = false): string[] {
+  const box: string[] = [...systemBinds(remote)];
   for (const d of runtimeDirs()) box.push('--ro-bind-try', d, d);
   for (const p of o.ro || []) box.push('--ro-bind-try', p, p);
-  box.push(
-    '--proc', '/proc', '--dev', '/dev',
-  );
+  box.push('--proc', '/proc', '--dev', '/dev');
   // GPUs: only the devices given to this process (plus the driver's control nodes); CUDA also reads /sys
   for (const d of o.devices || []) box.push('--dev-bind-try', d, d);
   if (o.devices?.length) box.push('--ro-bind-try', '/sys', '/sys');
@@ -127,7 +129,66 @@ export function sandboxArgv(argv: string[], o: SandboxOptions): string[] {
   // An interactive shell keeps its (dedicated) terminal for job control and dies with its connection;
   // anything else gets a new session, so it cannot inject input into a terminal it inherited (TIOCSTI)
   box.push(o.interactive ? '--die-with-parent' : '--new-session');
-  return [...box, '--', ...argv];
+  return box;
+}
+
+/** Prefix argv so it runs isolated. Without a sandbox it is returned unchanged. */
+export function sandboxArgv(argv: string[], o: SandboxOptions): string[] {
+  if (sandboxMode() !== 'bwrap') return argv;
+  return [bwrapPath, ...boxArgs(o), '--', ...argv];
+}
+
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * Shell lines for a Slurm batch script that run `command` (shell words, already quoted) inside bubblewrap on
+ * the compute node. The sandbox is checked on the node itself, at run time:
+ *  - SANDBOX=bwrap: without a working bubblewrap the job stops with exit code 98 and a message in its log;
+ *  - SANDBOX=auto: it runs without isolation and says so in its log;
+ *  - SANDBOX=none: no sandbox.
+ * `prefix` (EXEC_WRAPPER words, already quoted) goes in front of bwrap, like sandboxArgv's caller does locally.
+ * `gpus`: expose the node's NVIDIA device files; Slurm's cgroup device limits decide which of them are usable.
+ */
+export function sandboxScript(command: string, o: SandboxOptions & { gpus?: boolean }, prefix = ''): string[] {
+  const want = (config.compute.sandbox || 'auto').toLowerCase();
+  const pre = prefix ? prefix + ' ' : '';
+  if (want === 'none') return [`exec ${pre}${command}`];
+  const lines = [
+    '# PyLab sandbox (bubblewrap), checked on this node',
+    'if command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid --proc /proc --dev /dev true >/dev/null 2>&1; then',
+    `  PYLAB_BOX=(bwrap ${boxArgs(o, true).map(shq).join(' ')})`,
+  ];
+  if (o.gpus) {
+    lines.push(
+      '  for d in /dev/nvidia*; do [ -e "$d" ] && PYLAB_BOX+=(--dev-bind "$d" "$d"); done',
+      '  [ -e /dev/nvidia-caps ] && PYLAB_BOX+=(--dev-bind /dev/nvidia-caps /dev/nvidia-caps)',
+      '  PYLAB_BOX+=(--ro-bind /sys /sys)',
+    );
+  }
+  lines.push(`  exec ${pre}"\${PYLAB_BOX[@]}" -- ${command}`);
+  if (want === 'bwrap') {
+    lines.push(
+      'else',
+      '  echo "PyLab: bubblewrap is not installed or cannot create namespaces on $(hostname); not running user code without isolation (SANDBOX=bwrap)" >&2',
+      '  exit 98',
+      'fi',
+    );
+  } else {
+    lines.push(
+      'else',
+      '  echo "PyLab: warning: bubblewrap is not available on $(hostname); running WITHOUT isolation" >&2',
+      `  exec ${pre}${command}`,
+      'fi',
+    );
+  }
+  return lines;
+}
+
+/** Variables user processes may inherit from the API's environment (see userEnv) */
+export function baseUserEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const k of KEEP_ENV) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  return env;
 }
 
 const KEEP_ENV = process.platform === 'win32'
@@ -141,8 +202,7 @@ const KEEP_ENV = process.platform === 'win32'
  * password, JWT secret, API keys…), then the platform's per-user variables.
  */
 export function userEnv(extra: Record<string, string> = {}): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const k of KEEP_ENV) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  const env = baseUserEnv();
   if (sandboxMode() === 'bwrap') { env.HOME = '/home/pylab'; env.TMPDIR = '/tmp'; }
   return { ...env, ...extra };
 }

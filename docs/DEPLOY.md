@@ -347,9 +347,17 @@ that two processes never share a GPU. The process gets:
 2. Install the Slurm client (`sbatch`, `squeue`, `scancel`, `sinfo`) and `munge` on the API host.
 3. Install Python 3.12 and the workspace interpreter at the same path on the nodes. Copy `/opt/pylab/python`,
    or point `PYTHON_BIN` / `JUPYTER_BIN` at a shared path.
-4. **Isolation:** the bubblewrap sandbox of §9 is applied by the *local* provider only. Slurm jobs run as the
-   `pylab` account on the node, wrapped only by `EXEC_WRAPPER`. On a shared cluster, set `EXEC_WRAPPER` to a
-   wrapper that drops to a per-user account or applies `bwrap`. Otherwise only trusted users should get Slurm resources.
+4. Install **bubblewrap on every compute node** and enable user namespaces there (§9). Batch jobs and kernel
+   servers run inside the same sandbox as on a single server. Each job script checks bubblewrap on the node
+   it lands on:
+   - with `SANDBOX=bwrap`, a node without a working bubblewrap ends the job with exit code 98 and a message, which
+     the user sees on the job page;
+   - with `SANDBOX=auto`, the job runs unisolated and writes a warning to its log.
+
+   Check a node with `srun -w <node> bwrap --ro-bind / / --unshare-pid true && echo OK`. GPU jobs see the node's
+   `/dev/nvidia*` files, and Slurm's cgroup device limits (`ConstrainDevices=yes` in `cgroup.conf`) decide
+   which GPUs are usable. Job scripts use `--export=NONE`, so the API's environment (database password,
+   `JWT_SECRET`) is not copied into jobs.
 5. Set `COMPUTE_PROVIDER=slurm` and, optionally, `SLURM_PARTITION` and `SLURM_WORKSPACE_PARTITION`.
 6. Compute nodes must accept connections from the API host on high TCP ports. The kernel server binds a free
    port, writes `host:port` to a shared file, and the API proxies to it.
@@ -437,7 +445,7 @@ Running jobs survive the API restart. Notebook users may need to reconnect their
 
 - [ ] `ADMIN_PASSWORD` changed after the first login, and `JWT_SECRET` random.
 - [ ] HTTPS with `COOKIE_SECURE=true`.
-- [ ] `SANDBOX=bwrap`, with the `bwrap` check from §9 passing as `pylab` (Slurm: see §12, step 4).
+- [ ] `SANDBOX=bwrap`, with the `bwrap` check from §9 passing as `pylab` (with Slurm: on every compute node, §12).
 - [ ] *Allow terminal without isolation* left **off**.
 - [ ] API (:4000), UI (:3001), kernel ports (9100–9600), PostgreSQL and Redis reachable only from localhost
       or the internal network. Open only 80/443 in the firewall.
@@ -454,6 +462,7 @@ Running jobs survive the API restart. Notebook users may need to reconnect their
 | Terminal says *disabled: user code cannot be isolated* | No working sandbox. Fix §9; only if all users are trusted, allow the unsandboxed terminal |
 | Terminal, live logs, collaboration or chat do not connect | nginx is missing the `Upgrade`/`Connection` headers on `/socket.io/`, or the site is not served from one origin |
 | Notebook says *kernel disconnected* | Same as above for `/jupyter/`. Also check `JUPYTER_BIN` and `journalctl -u pylab-api` |
+| Slurm job fails at once with exit code 98 | bubblewrap is missing or cannot create namespaces on that node (§12, step 4) |
 | Notebook kernel server never starts | `JUPYTER_BIN` is wrong or `jupyter_server`/`ipykernel` is missing in `/opt/pylab/python`. With Slurm, the job is pending (`squeue`) or nodes cannot reach `DATA_DIR` |
 | "Resource limit reached" right away | The user's grade totals are used by other kernels or jobs. They can stop them on the Resources page, or an admin raises the grade |
 | "Storage limit exceeded" | Delete files or raise the grade's storage. The value is re-measured every 30 s |

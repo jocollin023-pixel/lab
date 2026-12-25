@@ -195,7 +195,9 @@ the partition.
   Importing from `file://` paths is refused.
 - Network access is not isolated: user code can reach services on the host (PostgreSQL needs its password;
   protect Redis with a password; kernel servers need their token).
-- On Slurm, user isolation comes from the cluster itself; `EXEC_WRAPPER` can map `{user}` to a cluster account.
+- On Slurm, jobs and kernel servers run in the same bubblewrap sandbox on the compute node; bubblewrap must be
+  installed on every node. Job scripts use `--export=NONE`, so the API's environment never reaches a job.
+  `EXEC_WRAPPER` can also map `{user}` to a cluster account.
 - The Jupyter proxy authenticates the PyLab session first. It then injects the workspace token and strips
   PyLab cookies, so notebook code never sees the session cookie.
 - Each kernel server listens only on `127.0.0.1` (local provider) and has a random token. The proxy also refuses
@@ -217,6 +219,8 @@ The following are tested:
   two-browser test (live typing, cursors, presence, undo, notebook edits, shared outputs and one shared kernel);
 - resource grades: limits per grade, totals across kernels and jobs, storage limit, upgrade requests and admin decisions;
 - GPU allocation with simulated devices (local provider and Slurm `--gres`);
+- Slurm job and kernel-server scripts run with bash against a fake bubblewrap: sandbox options, refusal without
+  bubblewrap (`SANDBOX=bwrap`), the warning in `auto` mode, no API secrets in the job environment;
 - project chat: socket tests (membership, flood limit, mentions, deletion, presence) and a two-browser test;
 - the auto-hiding sidebar;
 - frontend type-checking and the production build.

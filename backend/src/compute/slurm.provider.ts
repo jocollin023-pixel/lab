@@ -8,6 +8,7 @@ import {
   ComputeProvider, JobSpec, JobState, jupyterArgs, NodeInfo, portOpen, readRunnerStatus, RUNNER, runnerToState,
   WorkspaceSpec, WorkspaceState, wrapArgv,
 } from './provider';
+import { baseUserEnv, sandboxScript } from './sandbox';
 
 function sh(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -48,24 +49,35 @@ export class SlurmProvider implements ComputeProvider {
       `#SBATCH --time=${slurmTime(timeMin)}`,
       `#SBATCH --output=${out}`,
       `#SBATCH --chdir=${spec.projectDir}`,
+      // Do not copy the API's environment (database password, JWT secret…) into the job
+      '#SBATCH --export=NONE',
     ];
     if (partition) lines.push(`#SBATCH --partition=${partition}`);
     if (spec.gpus && spec.gpus > 0) lines.push(`#SBATCH --gres=${config.compute.slurmGpuGres}:${Math.round(spec.gpus)}`);
     return lines;
   }
 
+  /** The job's whole environment: the safe part of the API's (PATH, locale…) plus the platform's per-user variables */
   private envLines(env: Record<string, string>) {
-    return Object.entries(env).map(([k, v]) => `export ${k}=${q(v)}`);
+    return Object.entries({ ...baseUserEnv(), ...env })
+      .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
+      .map(([k, v]) => `export ${k}=${q(v)}`);
+  }
+
+  /** EXEC_WRAPPER words for this user, shell-quoted */
+  private prefix(spec: JobSpec | WorkspaceSpec) {
+    return wrapArgv([], spec).map(q).join(' ');
   }
 
   async submitJob(spec: JobSpec) {
     fs.mkdirSync(spec.jobDir, { recursive: true });
     const script = path.join(spec.jobDir, 'job.sbatch');
-    const argv = wrapArgv([config.compute.python, RUNNER, '--dir', spec.jobDir, '--cwd', spec.projectDir, '--', ...spec.argv], spec);
+    const argv = [config.compute.python, RUNNER, '--dir', spec.jobDir, '--cwd', spec.projectDir, '--', ...spec.argv];
     const lines = [
       ...this.header(`pylab-${spec.jobId.slice(0, 8)}`, spec, spec.timeLimitMin, path.join(spec.jobDir, 'slurm.log'), spec.partition || config.compute.slurmPartition),
       ...this.envLines(spec.env),
-      argv.map(q).join(' '),
+      ...sandboxScript(argv.map(q).join(' '),
+        { projectDir: spec.projectDir, rw: [spec.jobDir], ro: [RUNNER], gpus: (spec.gpus || 0) > 0 }, this.prefix(spec)),
       '',
     ];
     fs.writeFileSync(script, lines.join('\n'), { mode: 0o700 });
@@ -91,7 +103,10 @@ export class SlurmProvider implements ComputeProvider {
         node = nl || '';
         if (runner && runner.status !== 'running') return { ...runner, node: runner.node || node };
         if (slurmState) {
-          return { status: SLURM_STATE[slurmState] || 'failed', exitCode: ec ? Number(ec.split(':')[0]) : null, node, finishedAt: new Date() };
+          // Ended before the job runner started (e.g. no sandbox on the node): show the end of the Slurm log
+          let message: string | undefined;
+          if (!runner) { try { message = fs.readFileSync(path.join(jobDir, 'slurm.log'), 'utf8').trim().slice(-1500) || undefined; } catch {} }
+          return { status: SLURM_STATE[slurmState] || 'failed', exitCode: ec ? Number(ec.split(':')[0]) : null, node, finishedAt: new Date(), message };
         }
       } catch {}
     }
@@ -116,7 +131,8 @@ export class SlurmProvider implements ComputeProvider {
       ...this.envLines(spec.env),
       `PORT=$(${config.compute.python} -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1])')`,
       `echo "$(hostname):$PORT" > ${q(conn)}`,
-      [...wrapArgv([config.compute.jupyter], spec).map(q), ...args].join(' '),
+      ...sandboxScript([q(config.compute.jupyter), ...args].join(' '),
+        { projectDir: spec.projectDir, rw: [spec.workspaceDir], gpus: (spec.gpus || 0) > 0 }, this.prefix(spec)),
       '',
     ];
     fs.writeFileSync(script, lines.join('\n'), { mode: 0o700 });
