@@ -10,6 +10,8 @@ export function TerminalView({ projectId }: { projectId: string }) {
   const { t } = useApp();
   const [session, setSession] = useState(0);
   const [ended, setEnded] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [unisolated, setUnisolated] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -28,7 +30,8 @@ export function TerminalView({ projectId }: { projectId: string }) {
       fit.fit();
       const sock = terminalSocket(projectId, term.cols, term.rows);
       let localEcho = false;
-      sock.on('ready', (info: any) => { localEcho = !!info.localEcho; });
+      sock.on('ready', (info: any) => { localEcho = !!info.localEcho; setUnisolated(info.sandboxed === false); });
+      sock.on('blocked', () => { setBlocked(true); });
       sock.on('output', (d: string) => term.write(d));
       sock.on('exit', () => { term.write(`\r\n\x1b[90m[${t('session ended')}]\x1b[0m\r\n`); setEnded(true); });
       sock.on('disconnect', () => setEnded(true));
@@ -48,8 +51,17 @@ export function TerminalView({ projectId }: { projectId: string }) {
     return () => { disposed = true; cleanup(); };
   }, [projectId, session, t]);
 
+  if (blocked) {
+    return (
+      <div className="alert warn">
+        {t('The terminal is turned off: this server cannot isolate user code, so a terminal would give access to every file on the server. An administrator can allow it in Administration → Settings.')}
+      </div>
+    );
+  }
+
   return (
     <div>
+      {unisolated && <div className="alert warn small mb-s">{t('This terminal is not isolated: it can access files outside the project.')}</div>}
       {ended && (
         <div className="alert info row between">
           <span>{t('The terminal session has ended.')}</span>

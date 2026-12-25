@@ -238,6 +238,15 @@ function SettingsAdmin() {
           <div className="field"><label>{t('Announcement banner')}</label><input value={s.announcement} onChange={(e) => setS({ ...s, announcement: e.target.value })} placeholder={t('Shown at the top of every page (empty = hidden)')} /></div>
           <label className="check mb"><input type="checkbox" checked={s.registrationOpen} onChange={(e) => setS({ ...s, registrationOpen: e.target.checked })} /> {t('Allow self-registration')}</label>
           <label className="check mb"><input type="checkbox" checked={s.guestAccess} onChange={(e) => setS({ ...s, guestAccess: e.target.checked })} /> {t('Allow guests (not logged in) to view public projects and the forum')}</label>
+          <div className="field">
+            <label>{t('Isolation of user code')}</label>
+            {s.sandbox === 'bwrap'
+              ? <div className="alert ok">{t('On: the terminal, scripts, jobs and notebook kernels run in a sandbox (bubblewrap) that only sees the project\'s files.')}</div>
+              : <div className="alert warn">{t('Off: this server cannot isolate user code (bubblewrap is only available on Linux). Scripts, notebooks and the terminal run with the platform\'s operating-system permissions.')}</div>}
+          </div>
+          {s.sandbox !== 'bwrap' && (
+            <label className="check mb"><input type="checkbox" checked={!!s.allowUnsandboxedTerminal} onChange={(e) => setS({ ...s, allowUnsandboxedTerminal: e.target.checked })} /> {t('Allow the terminal without isolation (trusted users only: it can read and change every file on the server the platform can)')}</label>
+          )}
           <button className="btn primary" onClick={save}>{t('Save settings')}</button>
         </div>
       </div>

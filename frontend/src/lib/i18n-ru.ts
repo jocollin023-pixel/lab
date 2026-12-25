@@ -685,4 +685,10 @@ export const ru: Record<string, string> = {
   'Everyone working on this notebook uses this kernel: variables and outputs are shared.': 'Все, кто работает с этим блокнотом, используют это ядро: переменные и результаты общие.',
   'Shared kernel · yours': 'Общее ядро · ваше',
   'Shared kernel · {name}': 'Общее ядро · {name}',
+  'Isolation of user code': 'Изоляция пользовательского кода',
+  'On: the terminal, scripts, jobs and notebook kernels run in a sandbox (bubblewrap) that only sees the project\'s files.': 'Включена: терминал, скрипты, задачи и ядра блокнотов работают в песочнице (bubblewrap), которая видит только файлы проекта.',
+  'Off: this server cannot isolate user code (bubblewrap is only available on Linux). Scripts, notebooks and the terminal run with the platform\'s operating-system permissions.': 'Выключена: этот сервер не может изолировать пользовательский код (bubblewrap доступен только в Linux). Скрипты, блокноты и терминал работают с правами платформы в операционной системе.',
+  'Allow the terminal without isolation (trusted users only: it can read and change every file on the server the platform can)': 'Разрешить терминал без изоляции (только для доверенных пользователей: он может читать и изменять все файлы сервера, доступные платформе)',
+  'The terminal is turned off: this server cannot isolate user code, so a terminal would give access to every file on the server. An administrator can allow it in Administration → Settings.': 'Терминал отключён: этот сервер не может изолировать пользовательский код, поэтому терминал дал бы доступ ко всем файлам сервера. Администратор может разрешить его в разделе «Администрирование → Настройки».',
+  'This terminal is not isolated: it can access files outside the project.': 'Этот терминал не изолирован: он может обращаться к файлам вне проекта.',
 };

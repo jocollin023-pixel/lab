@@ -39,6 +39,17 @@ export function safeJoin(root: string, rel: string): string {
   if (full !== rootResolved && !full.startsWith(rootResolved + path.sep)) {
     throw new ForbiddenException('Invalid path');
   }
+  // Symbolic links (made in the terminal or by code) must not lead outside the project:
+  // resolve the deepest part of the path that exists and check it is still inside
+  let realRoot = rootResolved;
+  try { realRoot = fs.realpathSync(rootResolved); } catch { return full; }
+  let probe = full;
+  while (probe !== rootResolved) {
+    try { fs.lstatSync(probe); break; } catch { probe = path.dirname(probe); }
+  }
+  let real: string;
+  try { real = fs.realpathSync(probe); } catch { throw new ForbiddenException('Invalid path'); } // dangling link
+  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) throw new ForbiddenException('Invalid path');
   return full;
 }
 

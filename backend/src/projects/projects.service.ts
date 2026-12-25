@@ -167,7 +167,7 @@ export class ProjectsService {
     const srcDir = this.dir(sourceId);
     const dir = this.dir(project.id);
     if (await this.git.isRepo(srcDir).catch(() => false)) {
-      await this.git.clone(srcDir, dir);
+      await this.git.clone(srcDir, dir, true);
       await this.git.run(dir, ['remote', 'rename', 'origin', 'upstream'], { allowFail: true });
     } else {
       fs.cpSync(srcDir, dir, { recursive: true, filter: (p) => !p.includes(`${path.sep}.venv`) });

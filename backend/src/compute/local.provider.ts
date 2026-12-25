@@ -8,6 +8,7 @@ import {
   ComputeProvider, ExecContext, JobSpec, JobState, jupyterArgs, NodeInfo, portOpen, readRunnerStatus, RUNNER,
   runnerToState, WorkspaceSpec, WorkspaceState, wrapArgv,
 } from './provider';
+import { SandboxOptions, sandboxArgv, userEnv } from './sandbox';
 
 const isWin = process.platform === 'win32';
 
@@ -70,8 +71,8 @@ export class LocalProvider implements ComputeProvider {
   }
 
   /** Prefix argv with resource-limit and sandbox wrappers */
-  limitArgv(argv: string[], ctx: ExecContext, unit?: string): string[] {
-    let out = wrapArgv(argv, ctx);
+  limitArgv(argv: string[], ctx: ExecContext, unit?: string, box: Omit<SandboxOptions, 'projectDir'> = {}): string[] {
+    let out = wrapArgv(sandboxArgv(argv, { projectDir: ctx.projectDir, ...box }), ctx);
     if (this.limits === 'systemd') {
       const pre = ['systemd-run', '--scope', '--quiet', '--collect',
         `-p`, `MemoryMax=${ctx.memoryMb}M`, `-p`, `CPUQuota=${Math.round(ctx.cpu * 100)}%`, `-p`, 'TasksMax=512'];
@@ -87,9 +88,9 @@ export class LocalProvider implements ComputeProvider {
   async submitJob(spec: JobSpec) {
     fs.mkdirSync(spec.jobDir, { recursive: true });
     const runnerArgs = [RUNNER, '--dir', spec.jobDir, '--cwd', spec.projectDir, '--timeout', String(spec.timeLimitMin * 60), '--', ...spec.argv];
-    const argv = this.limitArgv([config.compute.python, ...runnerArgs], spec, `pylab-job-${spec.jobId}`);
+    const argv = this.limitArgv([config.compute.python, ...runnerArgs], spec, `pylab-job-${spec.jobId}`, { rw: [spec.jobDir], ro: [RUNNER] });
     const child = spawn(argv[0], argv.slice(1), {
-      cwd: spec.projectDir, env: { ...process.env, ...spec.env }, detached: true, stdio: 'ignore', windowsHide: true,
+      cwd: spec.projectDir, env: userEnv(spec.env), detached: true, stdio: 'ignore', windowsHide: true,
     });
     child.unref();
     fs.writeFileSync(path.join(spec.jobDir, 'launcher.pid'), String(child.pid));
@@ -141,10 +142,10 @@ export class LocalProvider implements ComputeProvider {
     }
     fs.mkdirSync(spec.workspaceDir, { recursive: true });
     const port = await this.freePort();
-    const argv = this.limitArgv([bin, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `pylab-ws-${spec.workspaceId}`);
+    const argv = this.limitArgv([bin, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `pylab-ws-${spec.workspaceId}`, { rw: [spec.workspaceDir] });
     const logFd = fs.openSync(path.join(spec.workspaceDir, 'jupyter.log'), 'w');
     const child = spawn(argv[0], argv.slice(1), {
-      cwd: spec.projectDir, env: { ...process.env, ...spec.env }, detached: true, stdio: ['ignore', logFd, logFd], windowsHide: true,
+      cwd: spec.projectDir, env: userEnv(spec.env), detached: true, stdio: ['ignore', logFd, logFd], windowsHide: true,
     });
     child.on('error', (e) => fs.appendFileSync(path.join(spec.workspaceDir, 'jupyter.log'), `\nspawn error: ${e.message}\n`));
     child.unref();

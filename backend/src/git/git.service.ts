@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { execFile } from 'child_process';
+import * as fs from 'fs';
+import { sandboxArgv, userEnv } from '../compute/sandbox';
 
 export interface GitResult {
   stdout: string;
@@ -25,14 +27,20 @@ export function assertRef(ref: string) {
  */
 @Injectable()
 export class GitService {
-  run(cwd: string, args: string[], opts: { author?: { name: string; email: string }; input?: string; allowFail?: boolean } = {}) {
-    const pre: string[] = ['-c', 'core.quotepath=off', '-c', 'safe.directory=*', '-c', 'init.defaultBranch=main'];
+  /**
+   * Run git in a project directory. Git runs in the user-code sandbox: a project's .git/config and hooks are
+   * writable by its users (terminal, notebooks), so whatever they make git execute stays inside the project.
+   * `read` lists other directories git may read (the source project of a pull request).
+   */
+  run(cwd: string, args: string[], opts: { author?: { name: string; email: string }; input?: string; allowFail?: boolean; read?: string[]; write?: string[] } = {}) {
+    const pre: string[] = ['-c', 'core.quotepath=off', '-c', 'safe.directory=*', '-c', 'init.defaultBranch=main', '-c', 'protocol.ext.allow=never'];
     if (opts.author) pre.push('-c', `user.name=${opts.author.name}`, '-c', `user.email=${opts.author.email}`);
     else pre.push('-c', 'user.name=PyLab', '-c', 'user.email=pylab@localhost');
     return new Promise<GitResult>((resolve, reject) => {
+      const argv = sandboxArgv(['git', ...pre, ...args], { projectDir: cwd, ro: opts.read, rw: opts.write });
       const child = execFile(
-        'git', [...pre, ...args],
-        { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }, timeout: 120_000 },
+        argv[0], argv.slice(1),
+        { cwd, maxBuffer: 64 * 1024 * 1024, env: userEnv({ GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }), timeout: 120_000 },
         (err: any, stdout, stderr) => {
           const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
           if (code !== 0 && !opts.allowFail) {
@@ -210,23 +218,34 @@ export class GitService {
     await this.run(cwd, ['remote', 'remove', name]);
   }
 
-  async push(cwd: string, remote: string, branch: string) {
-    assertBranch(branch);
-    return (await this.run(cwd, ['push', '-u', remote, branch])).stderr;
+  /** The URL of a remote, or null */
+  async remoteUrl(cwd: string, remote: string): Promise<string | null> {
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(remote) || remote.startsWith('-')) throw new BadRequestException('Invalid remote');
+    const r = await this.run(cwd, ['remote', 'get-url', remote], { allowFail: true });
+    return r.code === 0 ? r.stdout.trim() : null;
   }
 
-  async pull(cwd: string, remote: string, branch: string, author: { name: string; email: string }) {
+  async push(cwd: string, remote: string, branch: string, write: string[] = []) {
     assertBranch(branch);
-    const r = await this.run(cwd, ['pull', '--no-rebase', remote, branch], { author });
+    return (await this.run(cwd, ['push', '-u', remote, branch], { write })).stderr;
+  }
+
+  async pull(cwd: string, remote: string, branch: string, author: { name: string; email: string }, read: string[] = []) {
+    assertBranch(branch);
+    const r = await this.run(cwd, ['pull', '--no-rebase', remote, branch], { author, read });
     return r.stdout + r.stderr;
   }
 
   async fetchFrom(cwd: string, sourcePath: string, branch: string, localRef: string) {
     assertBranch(branch);
-    await this.run(cwd, ['fetch', '-q', sourcePath, `+refs/heads/${branch}:${localRef}`]);
+    await this.run(cwd, ['fetch', '-q', sourcePath, `+refs/heads/${branch}:${localRef}`], { read: [sourcePath] });
   }
 
-  async clone(source: string, dest: string) {
-    await this.run(process.cwd(), ['clone', '-q', '--', source, dest]);
+  /** Clone into a new project directory. `localSource`: the source is another project's directory (a fork). */
+  async clone(source: string, dest: string, localSource = false) {
+    // clone into the (new, empty) project directory itself, so the sandbox only exposes that directory
+    fs.mkdirSync(dest, { recursive: true });
+    const args = localSource ? ['clone', '-q', '--no-hardlinks', '--', source, '.'] : ['clone', '-q', '--', source, '.'];
+    await this.run(dest, args, { read: localSource ? [source] : [] });
   }
 }

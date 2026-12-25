@@ -8,6 +8,7 @@ import { Between, ILike, In, Repository } from 'typeorm';
 import { AuthUser, CurrentUser, invalidateUserCache, Roles } from '../common/auth';
 import { config } from '../config';
 import { ComputeService } from '../compute/compute.service';
+import { sandboxMode } from '../compute/sandbox';
 import { AuditService, NotificationsService, SettingsService } from '../core/core.services';
 import {
   AuditLog, ComputeNode, ForumPost, Job, Notification, Project, ProjectActivity, ProjectInvitation, ResourceQuota, User, Workspace,
@@ -127,8 +128,9 @@ export class AdminController {
   /* ------------------------------------------------------------ settings */
 
   @Get('settings')
-  getSettings() {
-    return this.settings.all();
+  async getSettings() {
+    // sandbox: how user code is isolated on this server (read-only, not a setting)
+    return { ...(await this.settings.all()), sandbox: sandboxMode() };
   }
 
   @Put('settings')
@@ -136,7 +138,7 @@ export class AdminController {
     if (body.language && !['en', 'ru'].includes(body.language)) throw new BadRequestException('Language must be en or ru');
     const out = await this.settings.set(body);
     this.audit.record(cu, 'admin.settings', '', body);
-    return out;
+    return { ...out, sandbox: sandboxMode() };
   }
 
   @Post('announce')

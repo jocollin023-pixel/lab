@@ -34,7 +34,7 @@ browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend 
 | Forum | Categories, tags, Markdown posts and replies with attachments, links to public projects, voting, accepted answers, reputation, search, reports and moderation |
 | Notifications | Live over socket.io: invitations, mentions, job finished/failed, PRs, replies, announcements |
 | Admin | Users (roles, disable, reset password), quotas, usage, system settings (site name, **language**, registration, guest access, announcement), monitoring (compute nodes, running workspaces), storage, audit log with CSV export |
-| Security | httpOnly JWT cookie, bcrypt, RBAC checks on every endpoint, path-traversal protection, rate limits, AES-GCM-encrypted secrets (hub tokens), audit trail, optional `EXEC_WRAPPER` sandbox |
+| Security | httpOnly JWT cookie, bcrypt, RBAC checks on every endpoint, path-traversal protection, rate limits, AES-GCM-encrypted secrets (hub tokens), audit trail. User code (terminal, scripts, jobs, notebook kernels, server-side git) runs in a bubblewrap sandbox that sees only its project; it gets no platform secrets in its environment |
 
 ## Repository layout
 
@@ -54,6 +54,7 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 - Python **3.12**, with `jupyter_server` and `ipykernel` installed for notebook kernels.
 - PostgreSQL 14 or newer. The database must use `UTF8` encoding.
 - git.
+- Linux: **bubblewrap** (`bwrap`, package `bubblewrap`) to isolate user code. Without it the terminal is turned off.
 - Optional:
   - Redis, when running several API instances.
   - nginx.
@@ -139,7 +140,8 @@ See [backend/.env.example](backend/.env.example). The most important settings:
 | `COMPUTE_PROVIDER` | `local` or `slurm` |
 | `PYTHON_BIN`, `JUPYTER_BIN` | Interpreter for runs, and the `jupyter` command that starts the notebook kernel server |
 | `LOCAL_LIMITS` | `systemd` (cgroup scope per job: CPUQuota, MemoryMax), `prlimit`, or `none` |
-| `EXEC_WRAPPER` | Command prefix for every user process. Placeholders: `{user} {userId} {projectDir} {cpu} {memMb}` |
+| `SANDBOX` | `auto` (default: bubblewrap when available on Linux), `bwrap` (refuse to start user code without it) or `none` |
+| `EXEC_WRAPPER` | Extra command prefix for every user process, outside the sandbox (e.g. `sudo -u`). Placeholders: `{user} {userId} {projectDir} {cpu} {memMb}` |
 | `SLURM_PARTITION`, `SLURM_WORKSPACE_PARTITION` | Partitions for batch jobs and notebook kernel servers |
 | `WORKSPACE_IDLE_MINUTES` | Idle kernel server shutdown |
 | `HUB_URL`, `HUB_PUBLIC_URL`, `HUB_SERVICE_TOKEN`, `HUB_PYTHON_REPO` | py-node-hub integration |
@@ -164,13 +166,26 @@ the partition.
 
 ## Security notes
 
-- Every user process runs as the service account (`pylab`). On a shared or multi-tenant server, set
-  `EXEC_WRAPPER` to a sandbox so user code can only see its own project. With bubblewrap, for example:
-  ```
-  EXEC_WRAPPER=bwrap --die-with-parent --unshare-pid --ro-bind /usr /usr --ro-bind /opt/pylab/python /opt/pylab/python --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --proc /proc --dev /dev --tmpfs /tmp --bind {projectDir} {projectDir} --chdir {projectDir}
-  ```
-  On Slurm, user isolation comes from the cluster itself; you can map `{user}` to a cluster account in
-  your wrapper.
+- **User code is sandboxed.** On Linux the terminal, scripts, jobs, notebook kernel servers and server-side git
+  run inside bubblewrap (`src/compute/sandbox.ts`):
+  - the project directory is the only persistent writable place; the OS and the Python installation are read-only;
+  - other projects, the data directory, the platform's code and `.env`, `/home`, `/root` and other directories are not there;
+  - `/tmp` and the home directory are private; a separate PID namespace hides the API's and other users' processes;
+  - user processes get a minimal environment, never the database password, `JWT_SECRET` or other API settings.
+
+  The admin page shows whether isolation is on. Set `SANDBOX=bwrap` in production so the API refuses to run
+  user code without it. bubblewrap needs unprivileged user namespaces; the distribution package provides them,
+  including on Ubuntu 24.04 with AppArmor.
+- **Without a sandbox** (Windows, macOS, Linux without bubblewrap), user code runs with the platform's OS
+  permissions. The terminal is then **off** unless an administrator turns on "Allow the terminal without isolation".
+  Scripts and notebooks still run, so use such a server only for trusted users.
+- Paths are checked after resolving symbolic links, so a link made in the terminal cannot expose files outside
+  the project through the file API, the editor or downloads.
+- A git remote that is a directory on the server must be a project you can read (pull) or write (push).
+  Importing from `file://` paths is refused.
+- Network access is not isolated: user code can reach services on the host (PostgreSQL needs its password;
+  protect Redis with a password; kernel servers need their token).
+- On Slurm, user isolation comes from the cluster itself; `EXEC_WRAPPER` can map `{user}` to a cluster account.
 - The Jupyter proxy authenticates the PyLab session first. It then injects the workspace token and strips
   PyLab cookies, so notebook code never sees the session cookie.
 - Each kernel server listens only on `127.0.0.1` (local provider) and has a random token. The proxy also refuses
@@ -183,7 +198,9 @@ the partition.
 The following are tested:
 - the API, with 44 end-to-end checks;
 - WebSocket run streaming;
-- the terminal;
+- the terminal: refused without isolation unless allowed, no platform secrets in its environment;
+- user-code isolation: the bubblewrap command line (simulated Linux), symbolic-link escapes, `file://` imports and
+  git remotes pointing outside projects; forks and upstream pulls still work;
 - notebook kernels through the authenticated proxy: output, images, HTML, errors, `input()`, interrupt, and cross-site refusal;
 - the notebook file model (round trip, stream merging, progress bars);
 - real-time collaboration: two-client server tests (merging, permissions, autosave, external changes, reconnect) and a

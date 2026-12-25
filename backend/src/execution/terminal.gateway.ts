@@ -7,6 +7,7 @@ import { ComputeService } from '../compute/compute.service';
 import { killTree } from '../compute/local.provider';
 import { AuditService, SettingsService } from '../core/core.services';
 import { ProjectsService } from '../projects/projects.service';
+import { sandboxMode, userEnv } from '../compute/sandbox';
 
 let pty: any = null;
 try {
@@ -24,6 +25,9 @@ interface Term {
 /**
  * Browser terminal (xterm.js ⇄ socket.io namespace /terminal). Uses node-pty when installed;
  * otherwise on Linux it gets a real PTY through util-linux `script`, so no native build is needed.
+ *
+ * The shell runs in the user-code sandbox (see compute/sandbox.ts): only the project directory is visible and writable.
+ * Without a sandbox the terminal is refused unless an administrator allows it (allowUnsandboxedTerminal).
  */
 @WebSocketGateway({ namespace: '/terminal', cors: { origin: true, credentials: true } })
 export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -44,23 +48,28 @@ export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect
       if (!user) throw new Error('Login required');
       const projectId = String(client.handshake.query.projectId || '');
       const a = await this.projects.requireExecute(user, projectId);
+      const sandboxed = sandboxMode() !== 'none';
+      if (!sandboxed && !(await this.settings.get('allowUnsandboxedTerminal'))) {
+        client.emit('blocked', { reason: 'no-sandbox' });
+        client.disconnect(true);
+        return;
+      }
       const cols = Math.min(400, Number(client.handshake.query.cols) || 100);
       const rows = Math.min(200, Number(client.handshake.query.rows) || 30);
       const projectDir = this.projects.dir(projectId);
       const quota = await this.settings.quotaFor(user.id);
       const res = this.compute.resources(a.project, quota);
-      const env = {
-        ...process.env,
+      const env = userEnv({
         ...(await this.compute.env(user, a.project, projectDir)),
         TERM: 'xterm-256color', COLORTERM: 'truecolor', PS1: `\\[\\e[32m\\]${user.username}@pylab\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]$ `,
-      } as Record<string, string>;
+      });
       const term = this.spawnTerm(projectDir, env, cols, rows, { userId: user.id, username: user.username, projectDir, ...res, env: {} },
         (d) => client.emit('output', d), (code) => { client.emit('exit', code); client.disconnect(true); });
       this.terms.set(client.id, term);
-      client.emit('ready', { pty: !!pty || process.platform === 'linux', localEcho: !pty && process.platform === 'win32' });
+      client.emit('ready', { pty: !!pty || process.platform === 'linux', localEcho: !pty && process.platform === 'win32', sandboxed });
       client.on('input', (d: string) => term.write(String(d)));
       client.on('resize', (s: { cols: number; rows: number }) => term.resize(Number(s.cols) || cols, Number(s.rows) || rows));
-      this.audit.record(user, 'terminal.open', projectId);
+      this.audit.record(user, 'terminal.open', projectId, { sandboxed });
       // Idle/max lifetime protection
       setTimeout(() => client.disconnect(true), quota.workspaceTimeLimitMin * 60_000).unref();
     } catch (e) {
@@ -77,8 +86,8 @@ export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect
   private spawnTerm(cwd: string, env: Record<string, string>, cols: number, rows: number, ctx: any, onData: (d: string) => void, onExit: (c: number) => void): Term {
     const isWin = process.platform === 'win32';
     if (pty) {
-      const shell = isWin ? 'powershell.exe' : process.env.SHELL || 'bash';
-      const argv = this.compute.local.limitArgv([shell], ctx);
+      const shell = isWin ? 'powershell.exe' : 'bash';
+      const argv = this.compute.local.limitArgv([shell], ctx, undefined, { interactive: true });
       const p = pty.spawn(argv[0], argv.slice(1), { name: 'xterm-256color', cols, rows, cwd, env });
       p.onData(onData);
       p.onExit(({ exitCode }: any) => onExit(exitCode));
@@ -87,12 +96,13 @@ export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect
     let child: ChildProcess;
     if (process.platform === 'linux') {
       const inner = `stty cols ${cols} rows ${rows} 2>/dev/null; exec bash -l`;
-      const argv = this.compute.local.limitArgv(['script', '-qfec', inner, '/dev/null'], ctx);
+      const argv = this.compute.local.limitArgv(['script', '-qfec', inner, '/dev/null'], ctx, undefined, { interactive: true });
       child = spawn(argv[0], argv.slice(1), { cwd, env, detached: true });
     } else if (isWin) {
       child = spawn('cmd.exe', ['/Q', '/K', 'prompt $P$G'], { cwd, env, windowsHide: true });
     } else {
-      child = spawn('bash', ['-i'], { cwd, env, detached: true });
+      const argv = this.compute.local.limitArgv(['bash', '-i'], ctx, undefined, { interactive: true });
+      child = spawn(argv[0], argv.slice(1), { cwd, env, detached: true });
     }
     const conv = (b: Buffer) => (isWin ? b.toString('utf8').replace(/\r?\n/g, '\r\n') : b.toString('utf8'));
     child.stdout?.on('data', (b) => onData(conv(b)));

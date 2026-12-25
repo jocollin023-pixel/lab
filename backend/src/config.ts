@@ -62,6 +62,11 @@ export const config = {
      * Example: "bwrap --die-with-parent --bind {projectDir} {projectDir} --ro-bind /usr /usr ..."
      */
     wrapper: env('EXEC_WRAPPER'),
+    /**
+     * Isolation of user code: auto (bubblewrap when available on Linux) | bwrap (required) | none.
+     * See src/compute/sandbox.ts.
+     */
+    sandbox: env('SANDBOX', 'auto'),
     slurmPartition: env('SLURM_PARTITION'),
     slurmWorkspacePartition: env('SLURM_WORKSPACE_PARTITION'),
     /** Minutes an idle workspace is kept before automatic shutdown */

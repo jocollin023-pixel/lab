@@ -17,6 +17,11 @@ export const DEFAULT_SETTINGS: Record<string, any> = {
   },
   /** Allow logged-out visitors to browse public projects and the forum */
   guestAccess: true,
+  /**
+   * Open the terminal even though user code cannot be isolated on this server (no bubblewrap: Windows, macOS…).
+   * Terminal users can then read and change everything the platform's OS account can. Only for trusted users.
+   */
+  allowUnsandboxedTerminal: false,
 };
 
 @Injectable()

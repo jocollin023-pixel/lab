@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as fs from 'fs';
+import * as path from 'path';
 import { Repository } from 'typeorm';
 import { AuthUser, CurrentUser, Public } from '../common/auth';
 import { NotificationsService } from '../core/core.services';
@@ -20,6 +21,25 @@ export class GitController {
     @InjectRepository(PullRequest) private prs: Repository<PullRequest>,
     @InjectRepository(PullRequestComment) private prComments: Repository<PullRequestComment>,
   ) {}
+
+  /**
+   * A remote that is a directory on this server must be a project the user may read (pull) or write (push);
+   * git then sees just that directory. Network remotes (http, ssh) need nothing.
+   */
+  private async localRemote(cu: AuthUser, repoDir: string, remote: string, need: 'viewer' | 'editor'): Promise<string[]> {
+    const url = await this.git.remoteUrl(repoDir, remote);
+    if (!url || /^(https?|ssh|git):\/\//i.test(url) || /^[\w.-]+@[\w.-]+:/.test(url)) return [];
+    const local = url.replace(/^file:\/\//i, '');
+    const root = path.resolve(path.dirname(this.svc.dir('x')));
+    const target = path.resolve(repoDir, local);
+    const rel = path.relative(root, target);
+    const id = rel.split(path.sep)[0];
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !/^[0-9a-f-]{36}$/i.test(id)) {
+      throw new BadRequestException('This remote points to a directory on the server that is not a project');
+    }
+    await this.svc.require(cu, id, need);
+    return [path.join(root, id)];
+  }
 
   private dir(id: string) {
     return this.svc.dir(id);
@@ -169,7 +189,8 @@ export class GitController {
     await this.svc.require(cu, id, 'editor');
     const d = await this.repoDir(id);
     const branch = body.branch || (await this.git.currentBranch(d));
-    const out = await this.git.push(d, String(body.remote || 'origin'), branch);
+    const remote = String(body.remote || 'origin');
+    const out = await this.git.push(d, remote, branch, await this.localRemote(cu, d, remote, 'editor'));
     this.svc.record(id, cu, 'git.push', `pushed ${branch} to ${body.remote || 'origin'}`);
     return { output: out };
   }
@@ -179,7 +200,8 @@ export class GitController {
     await this.svc.require(cu, id, 'editor');
     const d = await this.repoDir(id);
     const branch = body.branch || (await this.git.currentBranch(d));
-    const out = await this.git.pull(d, String(body.remote || 'origin'), branch, await this.svc.author(cu));
+    const remote = String(body.remote || 'origin');
+    const out = await this.git.pull(d, remote, branch, await this.svc.author(cu), await this.localRemote(cu, d, remote, 'viewer'));
     this.svc.record(id, cu, 'git.pull', `pulled ${branch} from ${body.remote || 'origin'}`);
     return { output: out };
   }
@@ -327,7 +349,7 @@ export class GitImportController {
   @Post()
   async importRepo(@CurrentUser() cu: AuthUser, @Body() body: any) {
     const url = String(body.url || '').trim();
-    if (!/^(https?:\/\/|ssh:\/\/|git@|file:\/\/)/.test(url)) throw new BadRequestException('Invalid repository URL');
+    if (!/^(https?:\/\/|ssh:\/\/|git@)/.test(url)) throw new BadRequestException('Invalid repository URL');
     const name = String(body.name || url.split('/').pop()?.replace(/\.git$/, '') || 'imported').slice(0, 128);
     const project = await this.projects.save(this.projects.create({ name, ownerId: cu.id, visibility: 'private', description: `Imported from ${url.replace(/\/\/[^@/]+@/, '//')}` }));
     await this.members.save(this.members.create({ projectId: project.id, userId: cu.id, role: 'owner' }));
