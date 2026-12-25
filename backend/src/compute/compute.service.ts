@@ -48,7 +48,7 @@ export class ComputeService {
     if (this.hasVenv(projectDir)) {
       env.VIRTUAL_ENV = path.join(projectDir, '.venv');
       env.PATH = this.venvBin(projectDir) + path.delimiter + (process.env.PATH || '');
-      // Kernels installed into the project venv (ipykernel install --prefix .venv) appear in JupyterLab
+      // Kernels installed into the project venv (ipykernel install --prefix .venv) appear in the notebook kernel list
       env.JUPYTER_PATH = path.join(projectDir, '.venv', 'share', 'jupyter');
     }
     return env;

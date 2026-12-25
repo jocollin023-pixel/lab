@@ -1,6 +1,6 @@
 'use client';
 import {
-  Download, ExternalLink, FilePlus, FolderPlus, MessageSquare, Play, RefreshCw, Save, Square, Upload, X, Eye, Pencil, Send, Check, Briefcase,
+  Download, FilePlus, FolderPlus, MessageSquare, Play, RefreshCw, Save, Square, Upload, X, Send, Check, Briefcase,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, q } from '@/lib/api';
@@ -10,15 +10,17 @@ import { subscribe } from '@/lib/socket';
 import { CodeEditor } from '../CodeEditor';
 import { Markdown } from '../Markdown';
 import { NotebookView } from '../NotebookView';
+import { NotebookEditor } from '../notebook/NotebookEditor';
+import { emptyNotebook } from '@/lib/notebook';
 import { Avatar, Empty, Modal, PromptModal } from '../ui';
 import { Entry, FileTree, iconFor } from './FileTree';
 import { SubmitJobModal } from './JobsTab';
 
-interface OpenFile { path: string; content: string; saved: string; mtime?: number; binary?: boolean; kind: 'text' | 'image' | 'notebook' | 'binary'; nbEdit?: boolean }
+interface OpenFile { path: string; content: string; saved: string; mtime?: number; binary?: boolean; kind: 'text' | 'image' | 'notebook' | 'binary'; rev?: number }
 
 const IMG = /\.(png|jpe?g|gif|svg|webp)$/i;
 
-export function CodeTab({ project, initialFile, onOpenJupyter }: { project: any; initialFile?: string | null; onOpenJupyter: () => void }) {
+export function CodeTab({ project, initialFile }: { project: any; initialFile?: string | null }) {
   const { t, lang, user } = useApp();
   const act = useAction();
   const pid = project.id;
@@ -75,13 +77,16 @@ export function CodeTab({ project, initialFile, onOpenJupyter }: { project: any;
     if (active === path) setActive(rest[rest.length - 1]?.path || null);
   };
 
-  const save = useCallback(async (force = false) => {
-    if (!cur || !canEdit || !dirty(cur)) return;
+  /** Save the active file. `content` overrides the stored text (the notebook editor passes its latest state). */
+  const save = useCallback(async (force = false, content?: string): Promise<void> => {
+    if (!cur || !canEdit) return;
+    const text = content ?? cur.content;
+    if (text === cur.saved && !force) return;
     try {
-      const r = await api.put(`/projects/${pid}/files/content`, { path: cur.path, content: cur.content, baseMtime: cur.mtime, force });
-      setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, saved: f.content, mtime: r.mtime } : f)));
+      const r = await api.put(`/projects/${pid}/files/content`, { path: cur.path, content: text, baseMtime: cur.mtime, force });
+      setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, content: f.content === cur.content ? text : f.content, saved: text, mtime: r.mtime } : f)));
     } catch (e: any) {
-      if (String(e.message).startsWith('CONFLICT') && confirm(t('This file was changed by someone else since you opened it. Overwrite their changes?'))) return save(true);
+      if (String(e.message).startsWith('CONFLICT') && confirm(t('This file was changed by someone else since you opened it. Overwrite their changes?'))) return save(true, text);
       alert(e.message);
     }
   }, [cur, canEdit, pid, t]);
@@ -89,7 +94,7 @@ export function CodeTab({ project, initialFile, onOpenJupyter }: { project: any;
   const reload = async () => {
     if (!cur) return;
     const r = await act(() => api.get(`/projects/${pid}/files/content` + q({ path: cur.path })));
-    if (r) setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, content: r.content ?? '', saved: r.content ?? '', mtime: r.mtime } : f)));
+    if (r) setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, content: r.content ?? '', saved: r.content ?? '', mtime: r.mtime, rev: (f.rev || 0) + 1 } : f)));
   };
 
   const setContent = (v: string) => setFiles((fs) => fs.map((f) => (f.path === active ? { ...f, content: v } : f)));
@@ -138,7 +143,7 @@ export function CodeTab({ project, initialFile, onOpenJupyter }: { project: any;
         setPrompt(null);
         const path = join(dir, name);
         const content = name.endsWith('.ipynb')
-          ? JSON.stringify({ cells: [], metadata: { kernelspec: { name: 'python3', display_name: 'Python 3', language: 'python' } }, nbformat: 4, nbformat_minor: 5 }, null, 1)
+          ? emptyNotebook()
           : '';
         if (await act(() => api.put(`/projects/${pid}/files/content`, { path, content }))) { refreshTree(); open(path); }
       } });
@@ -237,13 +242,6 @@ export function CodeTab({ project, initialFile, onOpenJupyter }: { project: any;
                 <span className="path">{cur.path}{!canEdit && ` · ${t('read-only')}`}</span>
                 {cur.kind === 'text' && canEdit && <button className="btn sm" disabled={!dirty(cur)} onClick={() => save()}><Save size={13} /> {t('Save')}</button>}
                 {cur.kind !== 'image' && <button className="btn sm ghost icon" title={t('Reload from disk')} onClick={reload}><RefreshCw size={13} /></button>}
-                {cur.kind === 'notebook' && canEdit && (
-                  <button className="btn sm" onClick={() => setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, nbEdit: !f.nbEdit } : f)))}>
-                    {cur.nbEdit ? <><Eye size={13} /> {t('View')}</> : <><Pencil size={13} /> {t('Edit cells')}</>}
-                  </button>
-                )}
-                {cur.kind === 'notebook' && cur.nbEdit && <button className="btn sm" disabled={!dirty(cur)} onClick={() => save()}><Save size={13} /> {t('Save')}</button>}
-                {cur.kind === 'notebook' && canRun && <button className="btn sm primary" onClick={onOpenJupyter}><ExternalLink size={13} /> {t('Open in JupyterLab')}</button>}
                 <button className="btn sm ghost" onClick={() => setShowComments((s) => !s)}><MessageSquare size={13} /> {t('Comments')}</button>
                 {isPy && canRun && (
                   <>
@@ -264,9 +262,16 @@ export function CodeTab({ project, initialFile, onOpenJupyter }: { project: any;
                     {cur.kind === 'image' && <div className="image-preview"><img src={`/api/projects/${pid}/files/raw${q({ path: cur.path })}`} alt={cur.path} /></div>}
                     {cur.kind === 'binary' && <Empty title={t('Binary file')}><a className="btn" href={`/api/projects/${pid}/files/raw${q({ path: cur.path, download: 1 })}`}><Download size={14} /> {t('Download')}</a></Empty>}
                     {cur.kind === 'notebook' && (
-                      <div style={{ overflow: 'auto', height: '100%', padding: 16 }}>
-                        <NotebookView content={cur.content} editable={cur.nbEdit && canEdit} onChange={setContent} />
-                      </div>
+                      <NotebookEditor
+                        key={`${cur.path}:${cur.rev || 0}`}
+                        project={project}
+                        path={cur.path}
+                        content={cur.content}
+                        canEdit={canEdit}
+                        canRun={canRun}
+                        onChange={(v) => setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, content: v } : f)))}
+                        onSave={(json) => save(false, json)}
+                      />
                     )}
                   </div>
                   {run && (

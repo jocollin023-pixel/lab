@@ -1,11 +1,8 @@
-# Python 3.12 packages for the shared workspace interpreter (JupyterLab + common scientific stack).
+# Python 3.12 packages for the shared workspace interpreter (notebook kernel server + common scientific stack).
+# PyLab has its own notebook UI: only the bare Jupyter server (REST + kernel WebSockets) and ipykernel are needed.
 # Downloaded by scripts/prepare-offline.sh into offline/wheels, installed by scripts/install-offline.sh.
-jupyterlab>=4.2,<5
-jupyter-collaboration>=2.1,<3
-jupyter-server-proxy>=4.4
+jupyter_server>=2.14,<3
 ipykernel>=6.29
-ipywidgets>=8.1
-notebook>=7.2
 numpy>=2.0
 scipy>=1.13
 pandas>=2.2

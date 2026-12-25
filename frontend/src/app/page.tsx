@@ -90,7 +90,7 @@ export default function Dashboard() {
         </div>
 
         <div className="card">
-          <div className="card-head"><h3>{t('Running workspaces')}</h3></div>
+          <div className="card-head"><h3>{t('Running kernel servers')}</h3></div>
           <div className="list">
             {d.workspaces?.length ? d.workspaces.map((w: any) => (
               <Link key={w.id} href={`/projects/${w.project.id}?tab=notebooks`} className="list-item">
@@ -98,7 +98,7 @@ export default function Dashboard() {
                 <div className="grow ellipsis">{w.project.name}</div>
                 <span className="muted small">{w.cpu} CPU</span>
               </Link>
-            )) : <div className="card-body muted small">{t('No running workspaces. Open a project and start JupyterLab.')}</div>}
+            )) : <div className="card-body muted small">{t('No running kernel servers. Open a notebook in a project and run a cell.')}</div>}
           </div>
         </div>
 

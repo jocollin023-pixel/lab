@@ -27,8 +27,6 @@ done
 echo "==> Python 3.12 workspace interpreter"
 python3.12 -m venv "$PREFIX/python"
 "$PREFIX/python/bin/pip" install --no-index --find-links "$OFF/wheels" -r "$OFF/requirements-workspace.txt"
-# Disable JupyterLab announcements / extension manager lookups (offline)
-"$PREFIX/python/bin/jupyter" labextension disable "@jupyterlab/apputils-extension:announcements" || true
 
 echo "==> Configuration"
 if [ ! -f "$PREFIX/backend/.env" ]; then

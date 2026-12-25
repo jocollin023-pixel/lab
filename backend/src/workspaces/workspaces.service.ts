@@ -45,7 +45,7 @@ export class WorkspacesService implements OnModuleInit {
 
   serialize(ws: Workspace) {
     const { token, ...rest } = ws as any;
-    return { ...rest, url: ws.status === 'running' ? `/jupyter/${ws.id}/lab` : null };
+    return { ...rest, url: ws.status === 'running' ? `/jupyter/${ws.id}/` : null };
   }
 
   async listForProject(user: AuthUser, projectId: string) {
@@ -95,7 +95,7 @@ export class WorkspacesService implements OnModuleInit {
       throw new BadRequestException('Could not start workspace: ' + e.message);
     }
     this.event(ws, 'starting');
-    this.projects.record(projectId, user, 'workspace.started', 'started a JupyterLab workspace');
+    this.projects.record(projectId, user, 'workspace.started', 'started a notebook kernel server');
     this.audit.record(user, 'workspace.start', ws.id, { projectId });
     return this.serialize((await this.repo.findOne({ where: { id: ws.id } }))!);
   }

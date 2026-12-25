@@ -136,8 +136,8 @@ export class LocalProvider implements ComputeProvider {
     const bin = resolveCommand(config.compute.jupyter);
     if (!bin) {
       throw new ServiceUnavailableException(
-        `JupyterLab is not installed on the server: '${config.compute.jupyter}' was not found. ` +
-        'Install jupyterlab (Python 3.12) and set JUPYTER_BIN in backend/.env.');
+        `The notebook kernel server is not installed: '${config.compute.jupyter}' was not found. ` +
+        'Install jupyter_server and ipykernel (Python 3.12) and set JUPYTER_BIN in backend/.env.');
     }
     fs.mkdirSync(spec.workspaceDir, { recursive: true });
     const port = await this.freePort();

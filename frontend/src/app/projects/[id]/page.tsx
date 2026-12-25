@@ -94,7 +94,7 @@ function ProjectPage() {
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
 
-      {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} onOpenJupyter={() => setTab('notebooks')} />}
+      {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} />}
       {tab === 'notebooks' && <NotebooksTab project={project} onOpenFile={(p) => { setOpenFile(p); setCodeKey((k) => k + 1); setTab('code'); }} />}
       {tab === 'terminal' && <TerminalView projectId={project.id} />}
       {tab === 'git' && <GitTab project={project} onChanged={() => setCodeKey((k) => k + 1)} />}

@@ -107,7 +107,8 @@ export function portOpen(host: string, port: number, timeout = 800): Promise<boo
 
 export function jupyterArgs(spec: WorkspaceSpec, ip: string, port: number | string) {
   return [
-    'lab', '--no-browser',
+    // Bare Jupyter server: kernels + REST only. The notebook UI is PyLab's own (no JupyterLab).
+    'server', '--no-browser',
     `--ServerApp.ip=${ip}`, `--ServerApp.port=${port}`, '--ServerApp.port_retries=0',
     `--ServerApp.base_url=${spec.baseUrl}`,
     `--ServerApp.root_dir=${spec.projectDir}`,
@@ -119,10 +120,6 @@ export function jupyterArgs(spec: WorkspaceSpec, ip: string, port: number | stri
     // Shut the server down after it has been idle (no kernels, no connections)
     `--ServerApp.shutdown_no_activity_timeout=${config.compute.idleWorkspaceMinutes * 60}`,
     '--MappingKernelManager.cull_idle_timeout=3600',
-    '--LabApp.news_url=None',
-    '--LabApp.check_for_updates_class=jupyterlab.NeverCheckForUpdate',
-    // Offline: no PyPI-backed extension manager
-    '--LabApp.extension_manager=readonly',
   ];
 }
 

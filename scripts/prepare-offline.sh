@@ -3,7 +3,7 @@
 # Collects everything PyLab needs so the target server can be installed with no network:
 #   offline/npm-cache/   npm packages for backend + frontend (incl. Linux SWC binaries for Next.js)
 #   offline/node/        Node.js 20 Linux x64 runtime tarball
-#   offline/wheels/      Python 3.12 manylinux wheels for the workspace interpreter (JupyterLab, numpy, ...)
+#   offline/wheels/      Python 3.12 manylinux wheels for the workspace interpreter (Jupyter kernel server, numpy, ...)
 # Then copy the whole pylab/ folder (or `tar czf pylab-offline.tgz pylab`) to the target.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

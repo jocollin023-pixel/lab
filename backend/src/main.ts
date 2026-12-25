@@ -13,7 +13,7 @@ import { mountJupyterProxy } from './workspaces/jupyter.proxy';
 
 /**
  * socket.io by default destroys every WebSocket upgrade it does not own after 1s.
- * JupyterLab kernel/collaboration sockets share this HTTP server, so that must be off.
+ * Jupyter kernel sockets share this HTTP server, so that must be off.
  */
 class PyLabIoAdapter extends IoAdapter {
   createIOServer(port: number, options?: ServerOptions) {

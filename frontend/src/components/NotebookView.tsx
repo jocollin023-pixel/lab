@@ -1,27 +1,10 @@
 'use client';
 import { useMemo } from 'react';
 import { useApp } from '@/lib/app-context';
-import { stripAnsi } from '@/lib/format';
 import { Markdown } from './Markdown';
+import { Outputs } from './notebook/Outputs';
 
 const src = (s: any) => (Array.isArray(s) ? s.join('') : String(s ?? ''));
-
-function Output({ o }: { o: any }) {
-  if (o.output_type === 'stream') return <pre className={o.name === 'stderr' ? 'stderr' : ''}>{stripAnsi(src(o.text))}</pre>;
-  if (o.output_type === 'error') return <pre className="stderr">{stripAnsi((o.traceback || []).join('\n')) || `${o.ename}: ${o.evalue}`}</pre>;
-  const d = o.data || {};
-  if (d['image/png']) return <img alt="output" src={`data:image/png;base64,${src(d['image/png']).replace(/\n/g, '')}`} />;
-  if (d['image/jpeg']) return <img alt="output" src={`data:image/jpeg;base64,${src(d['image/jpeg']).replace(/\n/g, '')}`} />;
-  if (d['image/svg+xml']) return <img alt="output" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(src(d['image/svg+xml']))}`} />;
-  if (d['text/html']) {
-    // Rendered in a sandboxed frame: notebook HTML (pandas tables, widgets) cannot run scripts against the platform
-    const html = `<style>body{font:13px system-ui,sans-serif;margin:4px}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:3px 8px}</style>${src(d['text/html'])}`;
-    return <iframe sandbox="" srcDoc={html} onLoad={(e) => { const f = e.currentTarget; try { f.style.height = (f.contentWindow?.document.body.scrollHeight || 150) + 20 + 'px'; } catch { f.style.height = '300px'; } }} />;
-  }
-  if (d['text/markdown']) return <Markdown>{src(d['text/markdown'])}</Markdown>;
-  if (d['text/plain']) return <pre>{stripAnsi(src(d['text/plain']))}</pre>;
-  return null;
-}
 
 /**
  * Read-only notebook renderer (used for viewers, public projects, version history and forum links).
@@ -55,9 +38,7 @@ export function NotebookView({ content, editable, onChange }: { content: string;
             ) : (
               <pre>{src(c.source)}</pre>
             )}
-            {c.cell_type === 'code' && c.outputs?.length > 0 && (
-              <div className="nb-out">{c.outputs.map((o: any, k: number) => <Output key={k} o={o} />)}</div>
-            )}
+            {c.cell_type === 'code' && <Outputs outputs={c.outputs || []} />}
           </div>
         </div>
       ))}

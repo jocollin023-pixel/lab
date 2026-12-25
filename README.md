@@ -1,7 +1,7 @@
 # PyLab
 
 PyLab is a self-hosted Python development and scientific-computing platform that runs in the browser.
-It provides projects with Git, a code editor, JupyterLab, a terminal, interactive and batch execution on a
+It provides projects with Git, a code editor, a built-in notebook editor, a terminal, interactive and batch execution on a
 local machine or a Slurm cluster, sharing and forks, pull requests, a private package registry (via
 **py-node-hub**), a forum, notifications, and an administration area.
 
@@ -23,9 +23,9 @@ browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend 
 | Dashboard | Recent projects, running jobs/workspaces, invitations, starred projects, forum activity, quota usage |
 | Projects | Templates (basic / data-science / simulation / empty), public/internal/private visibility, stars, activity feed, import from a Git URL, fork (with full history) |
 | Roles | owner · admin · editor · viewer · guest, with a per-member "can execute" flag. Invitations by user or by link, ownership transfer |
-| Editor | File tree (upload, rename, copy, archive download), CodeMirror editor with save-conflict detection, line comments, file history, notebook preview |
+| Editor | File tree (upload, rename, copy, archive download), CodeMirror editor with save-conflict detection, line comments, file history |
 | Execution | Interactive runs with streamed output and stdin; a terminal (PTY when `node-pty` is installed); batch jobs with CPU/memory/time limits and partition choice, live logs, outputs, cancel, re-run |
-| JupyterLab | One JupyterLab per user per project, served through an authenticated proxy at `/jupyter/<id>/`. Real-time co-editing through `jupyter-collaboration`. Idle shutdown and time limits |
+| Notebooks | PyLab's own notebook editor (no JupyterLab): code, Markdown and raw cells, run cell / run all / interrupt / restart, kernel selection (including project `.venv` kernels), streamed output, images, sandboxed HTML (pandas tables), ANSI tracebacks, `input()`, Jupyter-style keyboard shortcuts, `.ipynb` files saved with conflict detection. Kernels run in a bare Jupyter server (`jupyter_server` + `ipykernel`) per user and project, reached through an authenticated proxy at `/jupyter/<id>/`. The server starts on the first run and stops when idle |
 | Environment | Per-project `.venv`, `requirements.txt` sync, installs from the private registry (pip points to py-node-hub automatically) |
 | Git | Status, staged diff, commit, log, commit view, branches, checkout, merge, remotes, push/pull, restore. Pull requests between branches and from forks, with diff, comments and merge |
 | Compute | `ComputeProvider` abstraction: **Local** (systemd-run cgroup scopes or prlimit) and **Slurm** (sbatch/squeue/sacct/scancel/sinfo). Admins set quotas per user |
@@ -50,7 +50,7 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 ## Requirements
 
 - Node.js **20** (the code is not tested on newer versions). All npm versions are pinned in the lockfiles.
-- Python **3.12**, with jupyterlab and jupyter-collaboration installed for workspaces.
+- Python **3.12**, with `jupyter_server` and `ipykernel` installed for notebook kernels.
 - PostgreSQL 14 or newer. The database must use `UTF8` encoding.
 - git.
 - Optional:
@@ -65,7 +65,7 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 # 1. Database
 createdb -E UTF8 -T template0 pylab        # or: CREATE DATABASE pylab ENCODING 'UTF8' TEMPLATE template0;
 
-# 2. Workspace interpreter with JupyterLab (Python 3.12)
+# 2. Workspace interpreter with the notebook kernel server (Python 3.12)
 python3.12 -m venv data/python
 data/python/bin/pip install -r offline/requirements-workspace.txt   # Windows: data\python\Scripts\pip
 #   then in backend/.env: PYTHON_BIN=<repo>/data/python/bin/python  JUPYTER_BIN=<repo>/data/python/bin/jupyter
@@ -79,7 +79,7 @@ npm ci && npm run build && npm start        # http://127.0.0.1:4000/api/health
 cd ../frontend
 npm ci && npm run dev                       # http://127.0.0.1:3001 (proxies /api to :4000)
 
-# 5. Single origin (needed for WebSockets: terminal, live logs, JupyterLab)
+# 5. Single origin (needed for WebSockets: terminal, live logs, notebook kernels)
 node scripts/gateway.mjs                    # http://localhost:3000
 ```
 
@@ -102,7 +102,7 @@ node scripts/smoke-test.mjs http://localhost:3000     # 44 checks: auth, files, 
    This fills `offline/`:
    - `npm-cache/`: every npm package, including the Linux SWC compiler for Next.js.
    - `node/`: the Node 20 runtime.
-   - `wheels/`: Python 3.12 manylinux wheels for JupyterLab and the scientific stack (`offline/requirements-workspace.txt`).
+   - `wheels/`: Python 3.12 manylinux wheels for the notebook kernel server and the scientific stack (`offline/requirements-workspace.txt`).
 2. Copy the whole folder to the server.
 3. On the server, which needs PostgreSQL, python3.12, git and nginx, run as root:
    ```bash
@@ -121,8 +121,8 @@ node scripts/smoke-test.mjs http://localhost:3000     # 44 checks: auth, files, 
 5. To let users `pip install` these packages too, upload `offline/wheels` into a py-node-hub Python repository
    and set `HUB_PYTHON_REPO`.
 
-The UI loads no remote fonts, scripts or images. Next.js telemetry is off, and JupyterLab is started with
-news and update checks off.
+The UI loads no remote fonts, scripts or images, and Next.js telemetry is off. The notebook UI is part of PyLab,
+so no Jupyter front-end assets are needed.
 
 ## Configuration (backend/.env)
 
@@ -136,11 +136,11 @@ See [backend/.env.example](backend/.env.example). The most important settings:
 | `JWT_SECRET`, `COOKIE_SECURE` | Session signing; set `COOKIE_SECURE=true` behind HTTPS |
 | `DATA_DIR` | Projects, job and workspace directories. Use a **shared filesystem** with Slurm |
 | `COMPUTE_PROVIDER` | `local` or `slurm` |
-| `PYTHON_BIN`, `JUPYTER_BIN` | Interpreter and JupyterLab used for runs and workspaces |
+| `PYTHON_BIN`, `JUPYTER_BIN` | Interpreter for runs, and the `jupyter` command that starts the notebook kernel server |
 | `LOCAL_LIMITS` | `systemd` (cgroup scope per job: CPUQuota, MemoryMax), `prlimit`, or `none` |
 | `EXEC_WRAPPER` | Command prefix for every user process. Placeholders: `{user} {userId} {projectDir} {cpu} {memMb}` |
-| `SLURM_PARTITION`, `SLURM_WORKSPACE_PARTITION` | Partitions for batch jobs and JupyterLab sessions |
-| `WORKSPACE_IDLE_MINUTES` | Idle JupyterLab shutdown |
+| `SLURM_PARTITION`, `SLURM_WORKSPACE_PARTITION` | Partitions for batch jobs and notebook kernel servers |
+| `WORKSPACE_IDLE_MINUTES` | Idle kernel server shutdown |
 | `HUB_URL`, `HUB_PUBLIC_URL`, `HUB_SERVICE_TOKEN`, `HUB_PYTHON_REPO` | py-node-hub integration |
 | `REDIS_URL` | Shares real-time events across several API instances |
 
@@ -154,7 +154,7 @@ are tracked through `status.json` from `assets/job_runner.py`.
 
 **Slurm.** Batch jobs become `sbatch` scripts with `--cpus-per-task`, `--mem`, `--time` and
 the partition.
-- JupyterLab runs as a Slurm job. It writes `host:port` to a shared file, and the API proxies to that node.
+- The notebook kernel server runs as a Slurm job. It writes `host:port` to a shared file, and the API proxies to that node.
 - Requirements:
   - `DATA_DIR` must be mounted at the same path on every compute node.
   - The API host needs the Slurm client commands.
@@ -172,7 +172,9 @@ the partition.
   your wrapper.
 - The Jupyter proxy authenticates the PyLab session first. It then injects the workspace token and strips
   PyLab cookies, so notebook code never sees the session cookie.
-- Each JupyterLab listens only on `127.0.0.1` (local provider) and has a random token.
+- Each kernel server listens only on `127.0.0.1` (local provider) and has a random token. The proxy also refuses
+  cross-site requests and WebSocket handshakes, because its token login turns off Jupyter's own XSRF check.
+- Notebook HTML output is shown in a sandboxed frame with no access to the platform's origin.
 - Change the default admin password and `JWT_SECRET`, and serve PyLab over HTTPS.
 
 ## Scope and limits
@@ -181,16 +183,17 @@ The following are tested:
 - the API, with 44 end-to-end checks;
 - WebSocket run streaming;
 - the terminal;
-- JupyterLab through the authenticated proxy, including running code in a kernel over WebSocket;
+- notebook kernels through the authenticated proxy: output, images, HTML, errors, `input()`, interrupt, and cross-site refusal;
+- the notebook file model (round trip, stream merging, progress bars);
 - frontend type-checking and the production build.
 
 The py-node-hub integration must be checked against a running hub.
 
 Known limits:
-- Debugging uses JupyterLab's debugger (ipykernel/debugpy) or `pdb` in the terminal. The code editor has
-  no debugger of its own.
-- Real-time co-editing exists for notebooks only, through jupyter-collaboration. Plain files use
-  save-conflict detection instead.
+- There is no graphical debugger. Use `%debug` / `breakpoint()` in a notebook (input works) or `pdb` in the terminal.
+- There is no real-time co-editing. Notebooks and files use save-conflict detection: saving over someone
+  else's newer change asks before overwriting.
+- ipywidgets are not rendered (their text fallback is shown).
 - Without `node-pty`, the terminal uses `script(1)` on Linux, which provides a PTY, or plain pipes on
   Windows. Install `node-pty` (it needs build tools) for full terminal behaviour.
 - The schema is managed with TypeORM `synchronize`. For strictly controlled production changes, generate

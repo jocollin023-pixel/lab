@@ -7,8 +7,8 @@ import { AuthService } from '../common/auth';
 import { WorkspacesService } from './workspaces.service';
 
 /**
- * Authenticated reverse proxy: /jupyter/<workspaceId>/... → the JupyterLab server of that
- * workspace (local process or Slurm compute node). Handles HTTP and WebSocket (kernels, Yjs).
+ * Authenticated reverse proxy: /jupyter/<workspaceId>/... → the Jupyter kernel server of that
+ * workspace (local process or Slurm compute node). Handles HTTP (REST) and WebSocket (kernel channels).
  * The Jupyter token never reaches the browser; access is checked against platform permissions.
  */
 export function mountJupyterProxy(app: INestApplication) {
@@ -27,6 +27,18 @@ export function mountJupyterProxy(app: INestApplication) {
     }
   });
 
+  /**
+   * The proxy authenticates to Jupyter with its token, which disables Jupyter's own XSRF checks.
+   * Reject cross-site WebSocket handshakes and state-changing requests (defence in depth on top of SameSite).
+   */
+  const crossSite = (req: IncomingMessage, always: boolean) => {
+    if (!always && ['GET', 'HEAD', 'OPTIONS'].includes(req.method || 'GET')) return false;
+    const origin = req.headers['origin'];
+    if (!origin) return false;
+    const host = String(req.headers['x-forwarded-host'] || req.headers['host'] || '').split(',')[0].trim();
+    try { return new URL(String(origin)).host !== host; } catch { return true; }
+  };
+
   const parse = (url = '') => url.match(/^\/jupyter\/([0-9a-f-]{36})(\/|$)/i)?.[1];
 
   async function resolve(req: IncomingMessage) {
@@ -44,6 +56,7 @@ export function mountJupyterProxy(app: INestApplication) {
   http.use('/jupyter', async (req: Request, res: Response, next: NextFunction) => {
     req.url = req.originalUrl; // keep the /jupyter/<id>/ prefix: Jupyter runs with that base_url
     try {
+      if (crossSite(req, false)) { res.status(403).type('text/plain').send('Cross-site request refused'); return; }
       const r = await resolve(req);
       if (r.code !== 200) {
         res.status(r.code).type('text/plain').send(
@@ -63,6 +76,7 @@ export function mountJupyterProxy(app: INestApplication) {
   server.on('upgrade', async (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (!req.url?.startsWith('/jupyter/')) return; // socket.io and terminal handle their own upgrades
     try {
+      if (crossSite(req, true)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
       const r = await resolve(req);
       if (r.code !== 200) {
         socket.write(`HTTP/1.1 ${r.code} Denied\r\n\r\n`);
