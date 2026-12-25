@@ -39,9 +39,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
   }, [loading, user, isAuthPage, guestAllowed, settings.guestAccess, path, router]);
 
+  // The page's name, shown on the left of the top bar. A project page shows its own header there instead.
+  const projectPage = /^\/projects\/[^/]+/.test(path);
+  const sections: [string, string, React.ReactNode][] = [
+    ['/projects', t('Projects'), <FolderGit2 size={18} />],
+    ['/explore', t('Explore'), <Compass size={18} />],
+    ['/jobs', t('Jobs'), <Cpu size={18} />],
+    ['/packages', t('Packages'), <Boxes size={18} />],
+    ['/forum', t('Community'), <MessagesSquare size={18} />],
+    ['/notifications', t('Notifications'), <Bell size={18} />],
+    ['/invitations', t('Invitations'), <Mail size={18} />],
+    ['/resources', t('Resources'), <Gauge size={18} />],
+    ['/settings', t('Settings'), <Settings size={18} />],
+    ['/admin', t('Admin console'), <Shield size={18} />],
+    ['/u/', t('Profile'), <UserRound size={18} />],
+    ['/join', t('Invitations'), <Mail size={18} />],
+  ];
+  const section = path === '/' ? ['/', t('Dashboard'), <LayoutDashboard size={18} key="d" />] as const : sections.find(([p]) => path.startsWith(p));
+  const pageTitle = projectPage ? null : section;
+
   useEffect(() => {
-    document.title = settings.siteName;
-  }, [settings.siteName]);
+    document.title = pageTitle ? `${pageTitle[1]} · ${settings.siteName}` : settings.siteName;
+  }, [settings.siteName, pageTitle?.[1]]);
 
   if (isAuthPage) return <>{children}</>;
   if (loading) return <LoadingPage />;
@@ -119,6 +138,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       <header className="topbar" ref={topbarRef}>
         {/* pages put their own header here (see TopbarPortal) */}
+        {pageTitle && <div className="topbar-title">{pageTitle[2]}<h1>{pageTitle[1]}</h1></div>}
         <div id="topbar-slot" className="topbar-slot" />
         <div className="topbar-right">
         {user ? (

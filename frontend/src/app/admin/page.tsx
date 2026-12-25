@@ -18,7 +18,6 @@ export default function AdminPage() {
   if (user?.role !== 'admin') return <div className="page"><div className="alert err">{t('Administrator access required.')}</div></div>;
   return (
     <div className="page wide" style={{ maxWidth: 1400 }}>
-      <div className="page-head"><h1>{t('Admin console')}</h1></div>
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'overview', label: t('Overview'), icon: <Gauge size={15} /> },
         { id: 'users', label: t('Users & quotas'), icon: <Users size={15} /> },

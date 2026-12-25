@@ -16,7 +16,6 @@ export default function InvitationsPage() {
   useEffect(() => { load(); }, [load]);
   return (
     <div className="page" style={{ maxWidth: 760 }}>
-      <div className="page-head"><h1>{t('Invitations')}</h1></div>
       <div className="card">
         {!items ? <LoadingPage /> : items.length ? (
           <div className="list">

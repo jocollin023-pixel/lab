@@ -203,6 +203,12 @@ version, which has no outputs.
 - The sidebar ([components/Shell.tsx](../frontend/src/components/Shell.tsx)) is a 56 px rail that expands on
   hover or focus. Users can pin it (`localStorage['pylab.sidebarPinned']`). Labels go in `.nav-label`, so they
   hide when the rail is collapsed.
+- The top bar shows the page's name on the left (the `sections` list in Shell.tsx; add a new page there).
+  Pages do not repeat that name as their own `<h1>`. A project page instead puts its own header (name,
+  tabs, actions) in the top bar through `TopbarPortal` ([components/ui.tsx](../frontend/src/components/ui.tsx)).
+- Slogans: "Think Deep, Try New, Build More" heads the dashboard, "Create amazing things together" the
+  community page, and "Keep thinking, Keep trying" sits in the project file panel. "Create Amazing Things
+  Together" and "Keep Thinking. Keep Trying" appear on the login and register pages.
 - Theme: each user chooses theirs (stored in the profile and in localStorage). The language comes from the
   admin setting only.
 

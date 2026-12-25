@@ -39,8 +39,8 @@ function Forum() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>{current ? catName(current) : t('Community forum')}</h1>
-          <div className="sub">{current ? (lang === 'ru' ? current.descriptionRu : current.descriptionEn) : t('Ask questions, share knowledge and discuss technical results')}</div>
+          <h1 className="slogan">{t('Create amazing things together')}</h1>
+          <div className="sub">{current ? <><b>{catName(current)}</b> · {lang === 'ru' ? current.descriptionRu : current.descriptionEn}</> : t('Ask questions, share knowledge and discuss technical results')}</div>
         </div>
         <div className="actions">{user && <Link href={`/forum/new${category ? `?category=${category}` : ''}`} className="btn primary"><Plus size={16} /> {t('New discussion')}</Link>}</div>
       </div>

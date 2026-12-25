@@ -258,6 +258,7 @@ export function CodeTab({ project, initialFile, onActiveFile }: { project: any; 
           </div>
           <FileTree projectId={pid} selected={active} canEdit={canEdit} refreshKey={treeKey} onOpen={(e) => open(e.path)} onAction={onAction} onDropFiles={uploadFiles} />
           {canEdit && <div className="muted small" style={{ padding: '6px 10px', borderTop: '1px solid var(--border)' }}>{t('Drop files here to upload')}</div>}
+          <div className="proj-motto">{t('Keep thinking, Keep trying')}</div>
         </div>
 
         <div className="ide-main">
@@ -341,6 +342,7 @@ export function CodeTab({ project, initialFile, onActiveFile }: { project: any; 
           ) : (
             <Empty title={t('No file open')}>
               <p>{t('Select a file in the tree, or create a new one.')}</p>
+              <p className="proj-motto-big">{t('Keep thinking, Keep trying')}</p>
             </Empty>
           )}
         </div>

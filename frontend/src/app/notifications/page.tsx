@@ -20,7 +20,6 @@ export default function NotificationsPage() {
   return (
     <div className="page" style={{ maxWidth: 860 }}>
       <div className="page-head">
-        <h1>{t('Notifications')}</h1>
         <div className="actions">
           <div className="seg">
             <button className={!unreadOnly ? 'active' : ''} onClick={() => setUnreadOnly(false)}>{t('All')}</button>

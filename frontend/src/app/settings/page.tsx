@@ -26,7 +26,6 @@ export default function SettingsPage() {
 
   return (
     <div className="page" style={{ maxWidth: 860 }}>
-      <div className="page-head"><h1>{t('Settings')}</h1></div>
       <div className="col">
         <div className="card">
           <div className="card-head"><h3><UserRound size={14} /> {t('Profile')}</h3></div>

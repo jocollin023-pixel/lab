@@ -121,6 +121,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--topbar); grid-auto-rows: auto; column-gap: 12px; padding: 0 20px; background: var(--bg-elev); border-bottom: 1px solid var(--border); min-width: 0; }
 .topbar-slot { display: contents; }
 .topbar-right { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 12px; }
+.topbar-title { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text-2); }
+.topbar-title h1 { margin: 0; font-size: 17px; font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .proj-bar { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .proj-bar svg { flex-shrink: 0; }
 .proj-bar-title { min-width: 0; line-height: 1.25; }
@@ -292,7 +294,10 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 /* slogans: "Create Amazing Things Together" under the logo, "Keep Thinking. Keep Trying" at the foot */
 .auth-tagline { text-align: center; margin: 0 0 18px; font-size: 15px; font-weight: 600; background: linear-gradient(135deg, var(--accent), #12b886); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .auth-motto { text-align: center; margin-top: 22px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
-.page-head .sub.motto { font-style: italic; letter-spacing: .01em; }
+/* slogans: dashboard and community headings, project file panel */
+.page-head h1.slogan { font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
+.proj-motto { padding: 8px 10px; border-top: 1px solid var(--border); font-size: 12px; font-style: italic; font-weight: 600; text-align: center; color: var(--text-3); }
+.proj-motto-big { margin-top: 14px; font-style: italic; font-weight: 600; background: linear-gradient(135deg, var(--accent), #12b886); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 /* ---------- IDE ---------- */
 .ide { display: grid; grid-template-columns: 260px 1fr; height: calc(100vh - var(--topbar-h) - 48px); min-height: 480px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elev); }

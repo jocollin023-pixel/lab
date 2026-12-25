@@ -24,8 +24,7 @@ export default function Dashboard() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>{t('Welcome back, {name}', { name: user.displayName || user.username })}</h1>
-          <div className="sub motto">{t('Keep Thinking. Keep Trying')}</div>
+          <h1 className="slogan">{t('Think Deep, Try New, Build More')}</h1>
         </div>
         <div className="actions">
           <Link href="/explore" className="btn">{t('Explore projects')}</Link>

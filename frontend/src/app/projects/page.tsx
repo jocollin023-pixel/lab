@@ -24,7 +24,6 @@ export default function ProjectsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{t('Projects')}</h1>
         <div className="actions">
           <input placeholder={t('Filter projects…')} value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }} />
           <div className="seg">

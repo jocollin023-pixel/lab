@@ -38,7 +38,6 @@ export default function ResourcesPage() {
 
   return (
     <div className="page" style={{ maxWidth: 1000 }}>
-      <div className="page-head"><h1>{t('Resources')}</h1></div>
       <div className="col">
         <div className="card">
           <div className="card-head">

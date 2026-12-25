@@ -37,7 +37,6 @@ export default function PackagesPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>{t('Packages')}</h1>
           <div className="sub">{t('Private package registry')} {status?.url && <a href={status.url} target="_blank" rel="noreferrer" className="small">{status.url} <ExternalLink size={11} /></a>}</div>
         </div>
         <div className="actions">
