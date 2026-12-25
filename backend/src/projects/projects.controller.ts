@@ -86,7 +86,7 @@ export class ProjectsController {
     if (body.archived !== undefined) patch.archived = !!body.archived;
     if (body.tags !== undefined) patch.tags = (Array.isArray(body.tags) ? body.tags : []).map((t: any) => String(t).toLowerCase().slice(0, 32)).slice(0, 10);
     if (body.resources !== undefined) {
-      patch.resources = { cpu: Number(body.resources.cpu) || undefined, memoryMb: Number(body.resources.memoryMb) || undefined };
+      patch.resources = { cpu: Number(body.resources.cpu) || undefined, memoryMb: Number(body.resources.memoryMb) || undefined, gpus: Math.max(0, Math.round(Number(body.resources.gpus) || 0)) || undefined };
     }
     if (patch.visibility && patch.visibility !== a.project.visibility && a.role !== 'owner' && cu.role !== 'admin') {
       throw new ForbiddenException('Only the owner can change visibility');

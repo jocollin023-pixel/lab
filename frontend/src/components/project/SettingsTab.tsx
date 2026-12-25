@@ -11,7 +11,7 @@ export function SettingsTab({ project, onSaved }: { project: any; onSaved: () =>
   const isOwner = project.myRole === 'owner';
   const [f, setF] = useState({
     name: project.name, description: project.description, visibility: project.visibility, tags: (project.tags || []).join(', '),
-    cpu: project.resources?.cpu || '', memoryMb: project.resources?.memoryMb || '',
+    cpu: project.resources?.cpu || '', memoryMb: project.resources?.memoryMb || '', gpus: project.resources?.gpus || '',
   });
   const [transfer, setTransfer] = useState('');
 
@@ -19,7 +19,7 @@ export function SettingsTab({ project, onSaved }: { project: any; onSaved: () =>
     if (f.visibility === 'public' && project.visibility !== 'public' && !confirm(t('Make this project public? Everyone on the platform will be able to view and fork its files.'))) return;
     const ok = await act(() => api.put(`/projects/${project.id}`, {
       name: f.name, description: f.description, visibility: f.visibility, tags: f.tags.split(',').map((s: string) => s.trim()).filter(Boolean),
-      resources: { cpu: Number(f.cpu) || undefined, memoryMb: Number(f.memoryMb) || undefined },
+      resources: { cpu: Number(f.cpu) || undefined, memoryMb: Number(f.memoryMb) || undefined, gpus: Number(f.gpus) || undefined },
     }), t('Settings saved'));
     if (ok) onSaved();
   };
@@ -42,9 +42,10 @@ export function SettingsTab({ project, onSaved }: { project: any; onSaved: () =>
           </div>
           <h4 className="mt">{t('Default resources')}</h4>
           <p className="muted small">{t('Requested for workspaces and jobs of this project (capped by each user’s quota).')}</p>
-          <div className="grid c2">
+          <div className="grid c3">
             <div className="field"><label>{t('CPUs')}</label><input type="number" step={0.5} min={0.25} value={f.cpu} onChange={(e) => setF({ ...f, cpu: e.target.value })} /></div>
             <div className="field"><label>{t('Memory (MB)')}</label><input type="number" step={256} min={256} value={f.memoryMb} onChange={(e) => setF({ ...f, memoryMb: e.target.value })} /></div>
+            <div className="field"><label>{t('GPUs')}</label><input type="number" step={1} min={0} value={f.gpus} onChange={(e) => setF({ ...f, gpus: e.target.value })} /><div className="hint">{t('For notebook kernel servers')}</div></div>
           </div>
           <button className="btn primary" onClick={save}>{t('Save changes')}</button>
         </div>

@@ -28,6 +28,8 @@ export interface SandboxOptions {
   ro?: string[];
   /** interactive terminal: the shell dies with its connection */
   interactive?: boolean;
+  /** device files to expose (the GPUs given to this process) */
+  devices?: string[];
 }
 
 let detected: SandboxMode | null = null;
@@ -106,6 +108,11 @@ export function sandboxArgv(argv: string[], o: SandboxOptions): string[] {
   for (const p of o.ro || []) box.push('--ro-bind-try', p, p);
   box.push(
     '--proc', '/proc', '--dev', '/dev',
+  );
+  // GPUs: only the devices given to this process (plus the driver's control nodes); CUDA also reads /sys
+  for (const d of o.devices || []) box.push('--dev-bind-try', d, d);
+  if (o.devices?.length) box.push('--ro-bind-try', '/sys', '/sys');
+  box.push(
     '--tmpfs', '/tmp', '--tmpfs', '/var/tmp', '--tmpfs', '/run',
     '--tmpfs', '/home', '--dir', '/home/pylab',
     '--bind', o.projectDir, o.projectDir,

@@ -7,6 +7,7 @@ import { ComputeService } from '../compute/compute.service';
 import { killTree } from '../compute/local.provider';
 import { AuditService, SettingsService } from '../core/core.services';
 import { ProjectsService } from '../projects/projects.service';
+import { gpuEnv } from '../compute/gpus';
 import { sandboxMode, userEnv } from '../compute/sandbox';
 
 let pty: any = null;
@@ -61,6 +62,7 @@ export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect
       const res = this.compute.resources(a.project, quota);
       const env = userEnv({
         ...(await this.compute.env(user, a.project, projectDir)),
+        ...gpuEnv([]),
         TERM: 'xterm-256color', COLORTERM: 'truecolor', PS1: `\\[\\e[32m\\]${user.username}@pylab\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]$ `,
       });
       const term = this.spawnTerm(projectDir, env, cols, rows, { userId: user.id, username: user.username, projectDir, ...res, env: {} },

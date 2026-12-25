@@ -39,7 +39,7 @@ export class SlurmProvider implements ComputeProvider {
   readonly name = 'slurm' as const;
   private log = new Logger('SlurmProvider');
 
-  private header(name: string, spec: { cpu: number; memoryMb: number; projectDir: string }, timeMin: number, out: string, partition?: string | null) {
+  private header(name: string, spec: { cpu: number; memoryMb: number; projectDir: string; gpus?: number }, timeMin: number, out: string, partition?: string | null) {
     const lines = [
       '#!/bin/bash',
       `#SBATCH --job-name=${name}`,
@@ -50,6 +50,7 @@ export class SlurmProvider implements ComputeProvider {
       `#SBATCH --chdir=${spec.projectDir}`,
     ];
     if (partition) lines.push(`#SBATCH --partition=${partition}`);
+    if (spec.gpus && spec.gpus > 0) lines.push(`#SBATCH --gres=${config.compute.slurmGpuGres}:${Math.round(spec.gpus)}`);
     return lines;
   }
 
@@ -148,14 +149,16 @@ export class SlurmProvider implements ComputeProvider {
   }
 
   async nodes(): Promise<NodeInfo[]> {
-    const out = await sh('sinfo', ['-N', '-h', '-o', '%N|%c|%m|%T|%P|%O|%C']);
+    const out = await sh('sinfo', ['-N', '-h', '-o', '%N|%c|%m|%T|%P|%O|%C|%G']);
     const map = new Map<string, NodeInfo>();
     for (const line of out.split('\n').filter(Boolean)) {
-      const [name, cpus, mem, state, part, load, cpuState] = line.split('|');
+      const [name, cpus, mem, state, part, load, cpuState, gres] = line.split('|');
+      // GRES like gpu:4 or gpu:a100:2(S:0-1)
+      const gpus = (gres || '').split(',').filter((g) => g.startsWith(config.compute.slurmGpuGres + ':')).reduce((n, g) => n + (Number(g.replace(/\(.*\)/, '').split(':').pop()) || 0), 0);
       const alloc = Number((cpuState || '').split('/')[0]) || 0;
       const existing = map.get(name);
       if (existing) existing.partitions += ',' + part.replace('*', '');
-      else map.set(name, { name, cpus: Number(cpus), memoryMb: Number(mem), state, partitions: part.replace('*', ''), cpuLoad: Number(load) || 0, allocCpus: alloc });
+      else map.set(name, { name, cpus: Number(cpus), memoryMb: Number(mem), state, partitions: part.replace('*', ''), cpuLoad: Number(load) || 0, allocCpus: alloc, gpus });
     }
     return [...map.values()];
   }

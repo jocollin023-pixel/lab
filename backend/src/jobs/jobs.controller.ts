@@ -70,7 +70,7 @@ export class JobsController {
   @Post(':id/rerun')
   async rerun(@CurrentUser() cu: AuthUser, @Param('id') id: string) {
     const j = await this.svc.get(cu, id);
-    return this.svc.submit(cu, { projectId: j.projectId, name: j.name, kind: j.kind, command: j.command, cpu: j.cpu, memoryMb: j.memoryMb, timeLimitMin: j.timeLimitMin, partition: j.partition });
+    return this.svc.submit(cu, { projectId: j.projectId, name: j.name, kind: j.kind, command: j.command, cpu: j.cpu, memoryMb: j.memoryMb, gpus: j.gpus, timeLimitMin: j.timeLimitMin, partition: j.partition });
   }
 
   @Delete(':id')

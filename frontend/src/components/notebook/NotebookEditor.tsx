@@ -209,7 +209,7 @@ export function NotebookEditor({ project, path, collab, canRun }: Props) {
         // otherwise start it in my own kernel server
         let w = await loadWs();
         if (!w || !['running', 'starting'].includes(w.status)) {
-          w = await api.post('/workspaces', { projectId: project.id, cpu: project.resources?.cpu, memoryMb: project.resources?.memoryMb });
+          w = await api.post('/workspaces', { projectId: project.id, cpu: project.resources?.cpu, memoryMb: project.resources?.memoryMb, gpus: project.resources?.gpus });
         }
         const deadline = Date.now() + 180_000;
         while (w && w.status !== 'running' && Date.now() < deadline) {

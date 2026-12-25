@@ -22,7 +22,9 @@ export function NotebooksTab({ project, onOpenFile }: { project: any; onOpenFile
   const [data, setData] = useState<any>(null);
   const [notebooks, setNotebooks] = useState<string[] | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [res, setRes] = useState({ cpu: project.resources?.cpu || 1, memoryMb: project.resources?.memoryMb || 2048 });
+  const [res, setRes] = useState({ cpu: project.resources?.cpu || 1, memoryMb: project.resources?.memoryMb || 2048, gpus: project.resources?.gpus || 0 });
+  const [maxGpus, setMaxGpus] = useState(0);
+  useEffect(() => { api.get('/me/quota').then((q) => setMaxGpus(q.gpus || 0)).catch(() => undefined); }, []);
   const [logs, setLogs] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -139,7 +141,7 @@ export function NotebooksTab({ project, onOpenFile }: { project: any; onOpenFile
             <>
               <div className="row mb-s">
                 <StatusBadge status="running" />
-                <span className="small muted grow">{mine.cpu} CPU · {mine.memoryMb} MB · {t('started {t}', { t: ago(mine.startedAt, lang) })}</span>
+                <span className="small muted grow">{mine.cpu} CPU · {mine.memoryMb} MB{mine.gpus ? ` · ${mine.gpus} GPU` : ''} · {t('started {t}', { t: ago(mine.startedAt, lang) })}</span>
               </div>
               <div className="small muted mb-s">{t('Running kernels')}</div>
               {sessions.length ? (
@@ -167,6 +169,7 @@ export function NotebooksTab({ project, onOpenFile }: { project: any; onOpenFile
               <div className="row wrap" style={{ alignItems: 'flex-end' }}>
                 <div className="field" style={{ width: 90, marginBottom: 0 }}><label>{t('CPUs')}</label><input type="number" min={0.5} step={0.5} value={res.cpu} onChange={(e) => setRes({ ...res, cpu: Number(e.target.value) })} /></div>
                 <div className="field" style={{ width: 120, marginBottom: 0 }}><label>{t('Memory (MB)')}</label><input type="number" min={512} step={512} value={res.memoryMb} onChange={(e) => setRes({ ...res, memoryMb: Number(e.target.value) })} /></div>
+                {maxGpus > 0 && <div className="field" style={{ width: 80, marginBottom: 0 }}><label>{t('GPUs')}</label><input type="number" min={0} max={maxGpus} step={1} value={res.gpus} onChange={(e) => setRes({ ...res, gpus: Math.max(0, Math.round(Number(e.target.value))) })} /></div>}
                 <button className="btn primary sm" onClick={start} disabled={busy}><Play size={13} /> {busy ? t('Starting…') : t('Start')}</button>
               </div>
               <p className="muted small mt">{t('Idle servers are stopped automatically. Use batch jobs for computations that must continue after you leave.')}</p>

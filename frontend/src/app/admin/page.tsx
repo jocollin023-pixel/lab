@@ -1,5 +1,5 @@
 'use client';
-import { Activity, Flag, Gauge, HardDrive, Megaphone, NotebookPen, ScrollText, Server, Settings, Users } from 'lucide-react';
+import { Activity, ArrowRight, Check, Flag, Gauge, HardDrive, Layers, Megaphone, NotebookPen, ScrollText, Server, Settings, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Empty, LoadingPage, Meter, Modal, Pager, StatusBadge, Tabs } from '@/components/ui';
@@ -7,11 +7,14 @@ import { api, q } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
 import { ago, bytes, dateTime, duration } from '@/lib/format';
 
-type Tab = 'overview' | 'users' | 'settings' | 'workspaces' | 'storage' | 'moderation' | 'audit';
+type Tab = 'overview' | 'users' | 'grades' | 'settings' | 'workspaces' | 'storage' | 'moderation' | 'audit';
+const TABS: Tab[] = ['overview', 'users', 'grades', 'settings', 'workspaces', 'storage', 'moderation', 'audit'];
 
 export default function AdminPage() {
   const { t, user } = useApp();
   const [tab, setTab] = useState<Tab>('overview');
+  // ?tab=grades (links from notifications)
+  useEffect(() => { const v = new URLSearchParams(window.location.search).get('tab') as Tab; if (TABS.includes(v)) setTab(v); }, []);
   if (user?.role !== 'admin') return <div className="page"><div className="alert err">{t('Administrator access required.')}</div></div>;
   return (
     <div className="page wide" style={{ maxWidth: 1400 }}>
@@ -19,6 +22,7 @@ export default function AdminPage() {
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'overview', label: t('Overview'), icon: <Gauge size={15} /> },
         { id: 'users', label: t('Users & quotas'), icon: <Users size={15} /> },
+        { id: 'grades', label: t('Resource grades'), icon: <Layers size={15} /> },
         { id: 'settings', label: t('Platform settings'), icon: <Settings size={15} /> },
         { id: 'workspaces', label: t('Workspaces'), icon: <NotebookPen size={15} /> },
         { id: 'storage', label: t('Storage'), icon: <HardDrive size={15} /> },
@@ -27,6 +31,7 @@ export default function AdminPage() {
       ]} />
       {tab === 'overview' && <Overview />}
       {tab === 'users' && <UsersAdmin />}
+      {tab === 'grades' && <GradesAdmin />}
       {tab === 'settings' && <SettingsAdmin />}
       {tab === 'workspaces' && <WorkspacesAdmin />}
       {tab === 'storage' && <StorageAdmin />}
@@ -74,7 +79,7 @@ function Overview() {
           <div className="card-head"><h3><Activity size={14} /> {t('Compute nodes')}</h3><span className="badge accent">{m.provider}</span></div>
           {m.nodeError && <div className="alert err" style={{ margin: 12 }}>{m.nodeError}</div>}
           <table className="table">
-            <thead><tr><th>{t('Node')}</th><th>{t('State')}</th><th>{t('CPUs')}</th><th>{t('Memory')}</th><th>{t('Partitions')}</th><th>{t('Load')}</th></tr></thead>
+            <thead><tr><th>{t('Node')}</th><th>{t('State')}</th><th>{t('CPUs')}</th><th>{t('Memory')}</th><th>{t('GPUs')}</th><th>{t('Partitions')}</th><th>{t('Load')}</th></tr></thead>
             <tbody>
               {m.nodes.map((n: any) => (
                 <tr key={n.name}>
@@ -82,6 +87,10 @@ function Overview() {
                   <td><span className={`badge ${/idle|up|mix|alloc/.test(n.state) ? 'ok' : /down|drain|fail/.test(n.state) ? 'err' : ''}`}>{n.state}</span></td>
                   <td>{n.allocCpus != null ? `${n.allocCpus} / ${n.cpus}` : n.cpus}</td>
                   <td>{bytes(n.memoryMb * 1048576)}</td>
+                  <td className="small">
+                    {n.gpus ? n.gpus : '—'}
+                    {n.gpuDevices?.map((g: any) => <div key={g.index} className="muted nowrap" title={`${g.utilization}%`}>#{g.index} {g.name} · {bytes(g.memoryUsedMb * 1048576)} / {bytes(g.memoryMb * 1048576)}</div>)}
+                  </td>
                   <td className="small">{n.partitions}</td>
                   <td>{n.cpuLoad?.toFixed?.(2) ?? '—'}</td>
                 </tr>
@@ -111,6 +120,8 @@ function UsersAdmin() {
   const [users, setUsers] = useState<any[] | null>(null);
   const [edit, setEdit] = useState<any>(null);
   const [creating, setCreating] = useState(false);
+  const [grades, setGrades] = useState<any[]>([]);
+  useEffect(() => { api.get('/admin/settings').then((s) => setGrades(s.grades || [])).catch(() => undefined); }, []);
   const load = useCallback(() => api.get('/admin/users' + q({ q: query })).then(setUsers).catch(() => setUsers([])), [query]);
   useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h); }, [load]);
   return (
@@ -122,7 +133,7 @@ function UsersAdmin() {
       {!users ? <LoadingPage /> : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>{t('User')}</th><th>{t('Email')}</th><th>{t('Role')}</th><th>{t('Status')}</th><th>{t('Quota')}</th><th>{t('Last login')}</th><th /></tr></thead>
+            <thead><tr><th>{t('User')}</th><th>{t('Email')}</th><th>{t('Role')}</th><th>{t('Status')}</th><th>{t('Grade')}</th><th>{t('Last login')}</th><th /></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
@@ -134,7 +145,12 @@ function UsersAdmin() {
                     </select>
                   </td>
                   <td><StatusBadge status={u.status} /></td>
-                  <td className="small">{u.quota ? <span className="badge accent">{t('custom')}</span> : <span className="muted">{t('default')}</span>}</td>
+                  <td className="small nowrap">
+                    <select value={u.grade || 'basic'} style={{ height: 28, width: 120 }} onChange={async (e) => { if (await act(() => api.put(`/admin/users/${u.id}/grade`, { grade: e.target.value }), t('Grade changed'))) load(); }}>
+                      {grades.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                    </select>
+                    {u.quota && <span className="badge accent" title={t('An individual quota overrides the grade')} style={{ marginLeft: 6 }}>{t('custom')}</span>}
+                  </td>
                   <td className="small muted">{u.lastLoginAt ? ago(u.lastLoginAt, lang) : '—'}</td>
                   <td style={{ textAlign: 'right' }} className="nowrap">
                     <button className="btn sm" onClick={() => setEdit(u)}>{t('Manage')}</button>{' '}
@@ -161,7 +177,7 @@ function UserModal({ u, onClose }: { u: any; onClose: () => void }) {
   useEffect(() => {
     api.get(`/admin/users/${u.id}/usage`).then((x) => { setUsage(x); setQuota(x.quota); }).catch(() => undefined);
   }, [u.id]);
-  const fields: [string, string][] = [['cpu', 'CPUs'], ['memoryMb', 'Memory (MB)'], ['storageMb', 'Storage (MB)'], ['maxConcurrentJobs', 'Concurrent jobs'], ['maxWorkspaces', 'Concurrent workspaces'], ['workspaceTimeLimitMin', 'Workspace time limit (min)'], ['jobTimeLimitMin', 'Job time limit (min)']];
+  const fields = GRADE_FIELDS;
   return (
     <Modal title={t('Manage {u}', { u: u.username })} onClose={onClose} size="lg">
       {usage && (
@@ -171,7 +187,8 @@ function UserModal({ u, onClose }: { u: any; onClose: () => void }) {
           <div className="card stat"><div className="label">{t('Workspaces')}</div><div className="value">{usage.workspaces}</div></div>
         </div>
       )}
-      <h4>{t('Resource quota')} {quota && !quota.custom && <span className="badge">{t('default')}</span>}</h4>
+      <h4>{t('Resource quota')} {quota && (quota.custom ? <span className="badge accent">{t('custom')}</span> : <span className="badge">{t('{grade} grade', { grade: quota.gradeName })}</span>)}</h4>
+      <p className="muted small">{t('Saving makes an individual quota that overrides the user\'s grade.')}</p>
       {quota && (
         <>
           <div className="grid c4">
@@ -179,7 +196,7 @@ function UserModal({ u, onClose }: { u: any; onClose: () => void }) {
           </div>
           <div className="row">
             <button className="btn primary" onClick={async () => { const r = await act(() => api.put(`/admin/users/${u.id}/quota`, quota), t('Quota saved')); if (r) setQuota(r); }}>{t('Save quota')}</button>
-            {quota.custom && <button className="btn" onClick={async () => { const r = await act(() => api.put(`/admin/users/${u.id}/quota`, { reset: true }), t('Quota reset to default')); if (r) setQuota(r); }}>{t('Reset to default')}</button>}
+            {quota.custom && <button className="btn" onClick={async () => { const r = await act(() => api.put(`/admin/users/${u.id}/quota`, { reset: true }), t('The grade\'s limits apply again')); if (r) setQuota(r); }}>{t('Use the grade\'s limits')}</button>}
           </div>
         </>
       )}
@@ -219,7 +236,6 @@ function SettingsAdmin() {
   const [ann, setAnn] = useState({ title: '', body: '' });
   useEffect(() => { api.get('/admin/settings').then(setS).catch(() => undefined); }, []);
   if (!s) return <LoadingPage />;
-  const dq = s.defaultQuota;
   const save = async () => { if (await act(() => api.put('/admin/settings', s), t('Settings saved'))) refreshSettings(); };
   return (
     <div className="grid c2" style={{ alignItems: 'start' }}>
@@ -252,18 +268,6 @@ function SettingsAdmin() {
       </div>
       <div className="col">
         <div className="card">
-          <div className="card-head"><h3>{t('Default user quota')}</h3></div>
-          <div className="card-body">
-            <div className="grid c2">
-              {([['cpu', 'CPUs'], ['memoryMb', 'Memory (MB)'], ['storageMb', 'Storage (MB)'], ['maxConcurrentJobs', 'Concurrent jobs'], ['maxWorkspaces', 'Concurrent workspaces'], ['workspaceTimeLimitMin', 'Workspace time limit (min)'], ['jobTimeLimitMin', 'Job time limit (min)']] as [string, string][]).map(([k, l]) => (
-                <div key={k} className="field"><label>{t(l)}</label><input type="number" value={dq[k]} onChange={(e) => setS({ ...s, defaultQuota: { ...dq, [k]: Number(e.target.value) } })} /></div>
-              ))}
-            </div>
-            <div className="hint mb">{t('Interactive workspace and batch job time limits are configured independently.')}</div>
-            <button className="btn primary" onClick={save}>{t('Save settings')}</button>
-          </div>
-        </div>
-        <div className="card">
           <div className="card-head"><h3><Megaphone size={14} /> {t('Send announcement')}</h3></div>
           <div className="card-body">
             <div className="field"><label>{t('Title')}</label><input value={ann.title} onChange={(e) => setAnn({ ...ann, title: e.target.value })} /></div>
@@ -271,6 +275,93 @@ function SettingsAdmin() {
             <button className="btn" disabled={!ann.title} onClick={async () => { if (confirm(t('Send this notification to all users?')) && await act(() => api.post('/admin/announce', ann), t('Announcement sent'))) setAnn({ title: '', body: '' }); }}>{t('Notify all users')}</button>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+const GRADE_FIELDS: [string, string][] = [
+  ['cpu', 'CPUs'], ['memoryMb', 'Memory (MB)'], ['gpus', 'GPUs'], ['storageMb', 'Storage (MB)'], ['maxConcurrentJobs', 'Concurrent jobs'],
+  ['maxWorkspaces', 'Concurrent workspaces'], ['workspaceTimeLimitMin', 'Workspace time limit (min)'], ['jobTimeLimitMin', 'Job time limit (min)'],
+];
+
+/** The three resource grades and users' requests to move up */
+function GradesAdmin() {
+  const { t, lang } = useApp();
+  const act = useAction();
+  const [grades, setGrades] = useState<any[] | null>(null);
+  const [status, setStatus] = useState('pending');
+  const [requests, setRequests] = useState<any[] | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  useEffect(() => { api.get('/admin/settings').then((s) => setGrades(s.grades)).catch(() => undefined); }, []);
+  const loadRequests = useCallback(() => api.get('/admin/grade-requests' + q({ status })).then(setRequests).catch(() => setRequests([])), [status]);
+  useEffect(() => { loadRequests(); }, [loadRequests]);
+  const name = (id: string) => grades?.find((g) => g.id === id)?.name || id;
+  const setField = (i: number, k: string, v: any) => setGrades((gs) => gs!.map((g, j) => (j === i ? { ...g, [k]: v } : g)));
+  const save = async () => { const r = await act(() => api.put('/admin/settings', { grades }), t('Grades saved')); if (r) setGrades(r.grades); };
+  const decide = async (id: string, approve: boolean) => {
+    if (await act(() => api.post(`/admin/grade-requests/${id}/${approve ? 'approve' : 'reject'}`, { note: notes[id] || '' }), approve ? t('Request approved') : t('Request declined'))) loadRequests();
+  };
+  if (!grades) return <LoadingPage />;
+  return (
+    <div className="col">
+      <div className="card">
+        <div className="card-head"><h3><Layers size={14} /> {t('Resource grades')}</h3></div>
+        <div className="card-body">
+          <p className="muted small">{t('Every user has one of three grades. CPUs, memory and GPUs are what a user may hold at once across their kernel servers and jobs; storage is the total size of the projects they own. Users can ask for a higher grade.')}</p>
+          <div className="table-wrap">
+            <table className="table grades-table">
+              <thead>
+                <tr><th />{grades.map((g, i) => <th key={g.id}><input value={g.name} onChange={(e) => setField(i, 'name', e.target.value)} aria-label={t('Grade name')} /></th>)}</tr>
+              </thead>
+              <tbody>
+                {GRADE_FIELDS.map(([k, l]) => (
+                  <tr key={k}>
+                    <td className="nowrap">{t(l)}</td>
+                    {grades.map((g, i) => <td key={g.id}><input type="number" min={k === 'gpus' ? 0 : k === 'cpu' ? 0.25 : 1} step={k === 'cpu' ? 0.25 : 1} value={g[k]} onChange={(e) => setField(i, k, Number(e.target.value))} /></td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button className="btn primary mt" onClick={save}>{t('Save grades')}</button>
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-head">
+          <h3>{t('Upgrade requests')}</h3>
+          <div className="actions">
+            <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 160 }}>
+              {['pending', 'approved', 'rejected', 'cancelled', 'all'].map((x) => <option key={x} value={x}>{t(x === 'all' ? 'All' : x)}</option>)}
+            </select>
+          </div>
+        </div>
+        {!requests ? <LoadingPage /> : !requests.length ? <Empty title={status === 'pending' ? t('No pending requests') : t('No requests')} /> : (
+          <div className="grade-requests">
+            {requests.map((r) => (
+              <div key={r.id} className="grade-request">
+                <div className="row between wrap">
+                  <div>
+                    <Link href={`/u/${r.user?.username}`}><b>{r.user?.username}</b></Link>
+                    <span className="muted small"> · {ago(r.createdAt, lang)}</span>
+                  </div>
+                  <div className="row small">
+                    <span className="badge">{name(r.fromGrade)}</span><ArrowRight size={13} /><span className="badge accent">{name(r.toGrade)}</span>
+                    {r.status !== 'pending' && <StatusBadge status={r.status} />}
+                  </div>
+                </div>
+                <div className="grade-reason">{r.reason}</div>
+                {r.status === 'pending' ? (
+                  <div className="row wrap">
+                    <input className="grow" placeholder={t('Note to the user (optional)')} value={notes[r.id] || ''} onChange={(e) => setNotes({ ...notes, [r.id]: e.target.value })} />
+                    <button className="btn primary sm" onClick={() => decide(r.id, true)}><Check size={13} /> {t('Approve')}</button>
+                    <button className="btn sm danger" onClick={() => decide(r.id, false)}><X size={13} /> {t('Decline')}</button>
+                  </div>
+                ) : r.adminNote ? <div className="muted small">{t('Note')}: {r.adminNote}</div> : null}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

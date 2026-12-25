@@ -1,5 +1,7 @@
 import { CollabGateway } from './collab/collab.gateway';
 import { NotebookKernelsController, NotebookKernelsService } from './collab/notebook-kernels';
+import { AdminGradesController, MyResourcesController } from './resources/resources.controller';
+import { ResourcesService } from './resources/resources.service';
 import { Controller, Get, Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -49,12 +51,12 @@ const db = config.db.url
   controllers: [
     HealthController, AuthController, UsersController, ProjectsController, InvitationsController, FilesController,
     GitController, GitImportController, WorkspacesController, ExecutionController, JobsController, RegistryController,
-    ForumController, AdminController, DashboardController, NotebookKernelsController,
+    ForumController, AdminController, DashboardController, NotebookKernelsController, MyResourcesController, AdminGradesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
     AuthService, EventBus, SettingsService, AuditService, NotificationsService, RealtimeGateway,
-    GitService, ProjectsService, RegistryService, ComputeService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway, NotebookKernelsService,
+    GitService, ProjectsService, RegistryService, ComputeService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway, NotebookKernelsService, ResourcesService,
   ],
 })
 export class AppModule {}

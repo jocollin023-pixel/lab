@@ -66,7 +66,7 @@ export function UserLink({ user }: { user: { username: string } | null | undefin
 
 const STATUS: Record<string, string> = {
   running: 'info', queued: 'warn', starting: 'warn', completed: 'ok', failed: 'err', error: 'err', timeout: 'err',
-  cancelled: '', stopped: '', open: 'ok', merged: 'accent', closed: '', pending: 'warn', active: 'ok', suspended: 'err',
+  cancelled: '', stopped: '', open: 'ok', merged: 'accent', closed: '', pending: 'warn', active: 'ok', suspended: 'err', approved: 'ok', rejected: 'err',
 };
 export function StatusBadge({ status }: { status: string }) {
   const { t } = useApp();

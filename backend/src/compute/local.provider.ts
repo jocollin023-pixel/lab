@@ -8,6 +8,7 @@ import {
   ComputeProvider, ExecContext, JobSpec, JobState, jupyterArgs, NodeInfo, portOpen, readRunnerStatus, RUNNER,
   runnerToState, WorkspaceSpec, WorkspaceState, wrapArgv,
 } from './provider';
+import { gpuDeviceFiles, localGpus } from './gpus';
 import { SandboxOptions, sandboxArgv, userEnv } from './sandbox';
 
 const isWin = process.platform === 'win32';
@@ -72,7 +73,8 @@ export class LocalProvider implements ComputeProvider {
 
   /** Prefix argv with resource-limit and sandbox wrappers */
   limitArgv(argv: string[], ctx: ExecContext, unit?: string, box: Omit<SandboxOptions, 'projectDir'> = {}): string[] {
-    let out = wrapArgv(sandboxArgv(argv, { projectDir: ctx.projectDir, ...box }), ctx);
+    const devices = gpuDeviceFiles(ctx.gpuIds || []);
+    let out = wrapArgv(sandboxArgv(argv, { projectDir: ctx.projectDir, devices, ...box }), ctx);
     if (this.limits === 'systemd') {
       const pre = ['systemd-run', '--scope', '--quiet', '--collect',
         `-p`, `MemoryMax=${ctx.memoryMb}M`, `-p`, `CPUQuota=${Math.round(ctx.cpu * 100)}%`, `-p`, 'TasksMax=512'];
@@ -169,9 +171,11 @@ export class LocalProvider implements ComputeProvider {
   }
 
   async nodes(): Promise<NodeInfo[]> {
+    const gpus = await localGpus();
     return [{
       name: os.hostname(), cpus: os.cpus().length, memoryMb: Math.round(os.totalmem() / 1048576),
       state: 'up', partitions: 'local', cpuLoad: os.loadavg()[0],
+      gpus: gpus.length, gpuDevices: gpus.map(({ index, name, memoryMb, memoryUsedMb, utilization }) => ({ index, name, memoryMb, memoryUsedMb, utilization })),
     }];
   }
 

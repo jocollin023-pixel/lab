@@ -9,7 +9,7 @@ import { AuthUser, CurrentUser, invalidateUserCache, Roles } from '../common/aut
 import { config } from '../config';
 import { ComputeService } from '../compute/compute.service';
 import { sandboxMode } from '../compute/sandbox';
-import { AuditService, NotificationsService, SettingsService } from '../core/core.services';
+import { AuditService, NotificationsService, sanitizeGrades, SettingsService } from '../core/core.services';
 import {
   AuditLog, ComputeNode, ForumPost, Job, Notification, Project, ProjectActivity, ProjectInvitation, ResourceQuota, User, Workspace,
 } from '../entities';
@@ -104,9 +104,12 @@ export class AdminController {
       await this.quotas.delete({ userId: id });
     } else {
       const num = (v: any, d: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
-      const def = await this.settings.get('defaultQuota');
+      const u = await this.users.findOne({ where: { id } });
+      if (!u) throw new NotFoundException();
+      const def = await this.settings.grade(u.grade);
+      const gpus = Number.isFinite(Number(body.gpus)) && Number(body.gpus) >= 0 ? Math.round(Number(body.gpus)) : def.gpus;
       await this.quotas.save({
-        userId: id, cpu: num(body.cpu, def.cpu), memoryMb: num(body.memoryMb, def.memoryMb), storageMb: num(body.storageMb, def.storageMb),
+        userId: id, cpu: num(body.cpu, def.cpu), memoryMb: num(body.memoryMb, def.memoryMb), storageMb: num(body.storageMb, def.storageMb), gpus,
         maxConcurrentJobs: num(body.maxConcurrentJobs, def.maxConcurrentJobs), maxWorkspaces: num(body.maxWorkspaces, def.maxWorkspaces),
         workspaceTimeLimitMin: num(body.workspaceTimeLimitMin, def.workspaceTimeLimitMin), jobTimeLimitMin: num(body.jobTimeLimitMin, def.jobTimeLimitMin),
       });
@@ -136,6 +139,8 @@ export class AdminController {
   @Put('settings')
   async saveSettings(@CurrentUser() cu: AuthUser, @Body() body: any) {
     if (body.language && !['en', 'ru'].includes(body.language)) throw new BadRequestException('Language must be en or ru');
+    if (body.grades !== undefined) body.grades = sanitizeGrades(body.grades);
+    delete body.sandbox;
     const out = await this.settings.set(body);
     this.audit.record(cu, 'admin.settings', '', body);
     return { ...out, sandbox: sandboxMode() };

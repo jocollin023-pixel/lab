@@ -8,10 +8,12 @@ import { EventBus } from '../common/events';
 import { randomToken } from '../common/util';
 import { config } from '../config';
 import { ComputeService } from '../compute/compute.service';
+import { gpuEnv } from '../compute/gpus';
 import { AuditService, NotificationsService, SettingsService } from '../core/core.services';
 import { RealtimeGateway } from '../core/realtime.gateway';
 import { Workspace, WorkspaceEvent } from '../entities';
 import { ProjectsService } from '../projects/projects.service';
+import { ResourcesService } from '../resources/resources.service';
 
 @Injectable()
 export class WorkspacesService implements OnModuleInit {
@@ -27,6 +29,7 @@ export class WorkspacesService implements OnModuleInit {
     private notify: NotificationsService,
     private audit: AuditService,
     private bus: EventBus,
+    private resources: ResourcesService,
   ) {}
 
   onModuleInit() {
@@ -62,17 +65,24 @@ export class WorkspacesService implements OnModuleInit {
 
   async start(user: AuthUser, projectId: string, body: any = {}) {
     const a = await this.projects.requireExecute(user, projectId);
+    // reservations run one at a time: the grade's CPUs, memory and the host's GPUs cannot be handed out twice
+    return this.resources.serialize(() => this.startLocked(user, a, projectId, body));
+  }
+
+  private async startLocked(user: AuthUser, a: Awaited<ReturnType<ProjectsService['requireExecute']>>, projectId: string, body: any) {
     const existing = await this.repo.findOne({ where: { projectId, userId: user.id, status: In(['starting', 'running']) } });
     if (existing) return this.serialize(existing);
     const quota = await this.settings.quotaFor(user.id);
     const active = await this.repo.count({ where: { userId: user.id, status: In(['starting', 'running']) } });
-    if (active >= quota.maxWorkspaces) throw new ForbiddenException(`Workspace limit reached (${quota.maxWorkspaces}). Stop another workspace first.`);
+    if (active >= quota.maxWorkspaces) throw new ForbiddenException(`Kernel server limit reached (${quota.maxWorkspaces} in your ${quota.gradeName} grade). Stop another one first.`);
     const res = this.compute.resources(a.project, quota, body);
+    const local = this.compute.provider.name === 'local';
+    const { gpuIds } = await this.resources.reserve(user.id, quota, res, local);
     const token = randomToken(24);
     let ws = await this.repo.findOne({ where: { projectId, userId: user.id } });
     ws = await this.repo.save(this.repo.create({
       ...(ws || {}), projectId, userId: user.id, kind: 'jupyter', status: 'starting', provider: this.compute.provider.name,
-      token, cpu: res.cpu, memoryMb: res.memoryMb, message: '', startedAt: new Date(), stoppedAt: null, lastActivityAt: new Date(),
+      token, cpu: res.cpu, memoryMb: res.memoryMb, gpus: res.gpus, gpuIds: gpuIds.join(','), message: '', startedAt: new Date(), stoppedAt: null, lastActivityAt: new Date(),
       externalId: null, host: null, port: null,
     }));
     const projectDir = this.projects.dir(projectId);
@@ -81,8 +91,9 @@ export class WorkspacesService implements OnModuleInit {
     try {
       const r = await this.compute.provider.startWorkspace({
         workspaceId: ws.id, workspaceDir: wsDir, token, baseUrl: `/jupyter/${ws.id}/`, projectDir,
-        cpu: res.cpu, memoryMb: res.memoryMb, timeLimitMin: quota.workspaceTimeLimitMin, userId: user.id, username: user.username,
+        cpu: res.cpu, memoryMb: res.memoryMb, gpus: res.gpus, gpuIds, timeLimitMin: quota.workspaceTimeLimitMin, userId: user.id, username: user.username,
         env: await this.compute.env(user, a.project, projectDir, {
+          ...(local ? gpuEnv(gpuIds) : {}),
           JUPYTER_RUNTIME_DIR: path.join(wsDir, 'runtime'),
           JUPYTER_CONFIG_DIR: path.join(wsDir, 'config'),
           IPYTHONDIR: path.join(wsDir, 'ipython'),

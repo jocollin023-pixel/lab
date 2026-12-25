@@ -1,5 +1,6 @@
 'use client';
 import { KeyRound, Moon, Sun, UserRound, Lock, Gauge } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { CodeBlock } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -93,17 +94,13 @@ export default function SettingsPage() {
 
         {quota && (
           <div className="card">
-            <div className="card-head"><h3><Gauge size={14} /> {t('Your resource quota')}</h3>{quota.custom && <span className="badge accent">{t('custom')}</span>}</div>
-            <div className="card-body">
-              <dl className="kv">
-                <dt>{t('CPUs per workspace / job')}</dt><dd>{quota.cpu}</dd>
-                <dt>{t('Memory per workspace / job')}</dt><dd>{bytes(quota.memoryMb * 1048576)}</dd>
-                <dt>{t('Storage')}</dt><dd>{bytes(quota.storageMb * 1048576)}</dd>
-                <dt>{t('Concurrent jobs')}</dt><dd>{quota.maxConcurrentJobs}</dd>
-                <dt>{t('Concurrent workspaces')}</dt><dd>{quota.maxWorkspaces}</dd>
-                <dt>{t('Workspace time limit')}</dt><dd>{quota.workspaceTimeLimitMin} min</dd>
-                <dt>{t('Job time limit')}</dt><dd>{quota.jobTimeLimitMin} min</dd>
-              </dl>
+            <div className="card-head"><h3><Gauge size={14} /> {t('Resources')}</h3></div>
+            <div className="card-body row between wrap">
+              <div>
+                <b>{t('{grade} grade', { grade: quota.gradeName })}</b>{quota.custom && <span className="badge accent" style={{ marginLeft: 8 }}>{t('custom')}</span>}
+                <div className="muted small">{quota.cpu} CPU · {bytes(quota.memoryMb * 1048576)} RAM · {quota.gpus} GPU · {bytes(quota.storageMb * 1048576)} {t('storage')}</div>
+              </div>
+              <Link href="/resources" className="btn">{t('Usage and upgrades')}</Link>
             </div>
           </div>
         )}

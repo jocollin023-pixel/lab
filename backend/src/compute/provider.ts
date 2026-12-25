@@ -13,6 +13,10 @@ export interface ExecContext {
   cpu: number;
   memoryMb: number;
   env: Record<string, string>;
+  /** number of GPUs (Slurm: --gres) */
+  gpus?: number;
+  /** GPU device indexes given on the local host */
+  gpuIds?: number[];
 }
 
 export interface JobSpec extends ExecContext {
@@ -57,6 +61,9 @@ export interface NodeInfo {
   partitions: string;
   cpuLoad?: number;
   allocCpus?: number;
+  /** GPUs: count (Slurm GRES) and, on the local host, the devices */
+  gpus?: number;
+  gpuDevices?: { index: number; name: string; memoryMb: number; memoryUsedMb: number; utilization: number }[];
 }
 
 /**

@@ -5,7 +5,9 @@ import { AuthUser } from '../common/auth';
 import { EventBus } from '../common/events';
 import { randomToken, safeJoin } from '../common/util';
 import { ComputeService } from '../compute/compute.service';
+import { gpuEnv } from '../compute/gpus';
 import { userEnv } from '../compute/sandbox';
+import { ResourcesService } from '../resources/resources.service';
 import { killTree } from '../compute/local.provider';
 import { SettingsService } from '../core/core.services';
 import { RealtimeGateway } from '../core/realtime.gateway';
@@ -38,6 +40,7 @@ export class RunsService implements OnModuleInit {
     private compute: ComputeService,
     private settings: SettingsService,
     private bus: EventBus,
+    private resources: ResourcesService,
   ) {}
 
   onModuleInit() {
@@ -57,10 +60,12 @@ export class RunsService implements OnModuleInit {
     const file = safeJoin(projectDir, rel);
     if (!fs.existsSync(file) || !rel.endsWith('.py')) throw new BadRequestException('Choose a .py file to run');
     const quota = await this.settings.quotaFor(user.id);
+    await this.resources.assertStorage(user.id, quota);
     const res = this.compute.resources(a.project, quota);
     const ctx = { userId: user.id, username: user.username, projectDir, ...res, env: {} };
     const argv = this.compute.local.limitArgv([this.compute.pythonFor(projectDir), '-u', rel, ...splitArgs(String(body.args || ''))], ctx);
-    const env = userEnv(await this.compute.env(user, a.project, projectDir));
+    // interactive runs get no GPU (GPUs go to jobs and notebook kernels, which reserve them)
+    const env = userEnv({ ...(await this.compute.env(user, a.project, projectDir)), ...gpuEnv([]) });
     const proc = spawn(argv[0], argv.slice(1), { cwd: projectDir, env, detached: process.platform !== 'win32', windowsHide: true });
     const run: Run = { id: randomToken(12), userId: user.id, projectId, path: rel, proc, buffer: [], bufferSize: 0, exitCode: null, startedAt: Date.now() };
     this.runs.set(run.id, run);

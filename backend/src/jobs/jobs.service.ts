@@ -7,11 +7,13 @@ import { AuthUser } from '../common/auth';
 import { EventBus } from '../common/events';
 import { config } from '../config';
 import { ComputeService } from '../compute/compute.service';
+import { gpuEnv } from '../compute/gpus';
 import { ComputeProvider } from '../compute/provider';
 import { AuditService, NotificationsService, SettingsService } from '../core/core.services';
 import { RealtimeGateway } from '../core/realtime.gateway';
 import { Job } from '../entities';
 import { ProjectsService } from '../projects/projects.service';
+import { ResourcesService } from '../resources/resources.service';
 
 /** Minimal shell-like argument splitting (quotes supported) */
 export function splitArgs(s: string): string[] {
@@ -45,6 +47,7 @@ export class JobsService implements OnModuleInit {
     private notify: NotificationsService,
     private audit: AuditService,
     private bus: EventBus,
+    private resources: ResourcesService,
   ) {}
 
   onModuleInit() {
@@ -68,20 +71,25 @@ export class JobsService implements OnModuleInit {
 
   async submit(user: AuthUser, body: any, opts: { forceLocal?: boolean } = {}) {
     const a = await this.projects.requireExecute(user, String(body.projectId));
-    const quota = await this.settings.quotaFor(user.id);
-    const active = await this.jobs.count({ where: { userId: user.id, status: In([...ACTIVE]) } });
-    if (active >= quota.maxConcurrentJobs) throw new ForbiddenException(`You already have ${active} active jobs (limit ${quota.maxConcurrentJobs})`);
     const kind = body.kind === 'shell' ? 'shell' : 'python';
     const command = String(body.command || '').trim();
     if (!command) throw new BadRequestException(kind === 'python' ? 'Choose a script to run' : 'Command is required');
-    const res = this.compute.resources(a.project, quota, body);
-    const timeLimitMin = Math.max(1, Math.min(quota.jobTimeLimitMin, Number(body.timeLimitMin) || 60));
     const provider = opts.forceLocal ? 'local' : this.compute.provider.name;
-    const job = await this.jobs.save(this.jobs.create({
-      projectId: a.project.id, userId: user.id, name: String(body.name || command.split(/\s+/)[0]).slice(0, 128),
-      kind, command, cpu: res.cpu, memoryMb: res.memoryMb, timeLimitMin, provider,
-      partition: provider === 'slurm' ? body.partition || config.compute.slurmPartition || null : null,
-    }));
+    // reserve the grade's resources (and the host's GPUs) one submission at a time
+    const { job, res, gpuIds, timeLimitMin } = await this.resources.serialize(async () => {
+      const quota = await this.settings.quotaFor(user.id);
+      const active = await this.jobs.count({ where: { userId: user.id, status: In([...ACTIVE]) } });
+      if (active >= quota.maxConcurrentJobs) throw new ForbiddenException(`You already have ${active} active jobs (limit ${quota.maxConcurrentJobs} in your ${quota.gradeName} grade)`);
+      const res = this.compute.resources(a.project, quota, { ...body, gpus: body.gpus ?? 0 });
+      const { gpuIds } = await this.resources.reserve(user.id, quota, res, provider === 'local');
+      const timeLimitMin = Math.max(1, Math.min(quota.jobTimeLimitMin, Number(body.timeLimitMin) || 60));
+      const job = await this.jobs.save(this.jobs.create({
+        projectId: a.project.id, userId: user.id, name: String(body.name || command.split(/\s+/)[0]).slice(0, 128),
+        kind, command, cpu: res.cpu, memoryMb: res.memoryMb, gpus: res.gpus, gpuIds: gpuIds.join(','), timeLimitMin, provider,
+        partition: provider === 'slurm' ? body.partition || config.compute.slurmPartition || null : null,
+      }));
+      return { job, res, gpuIds, timeLimitMin };
+    });
     const projectDir = this.projects.dir(a.project.id);
     let argv: string[];
     if (kind === 'python') {
@@ -93,9 +101,9 @@ export class JobsService implements OnModuleInit {
     }
     try {
       const r = await this.providerFor(job).submitJob({
-        jobId: job.id, jobDir: this.dir(job.id), projectDir, argv, cpu: res.cpu, memoryMb: res.memoryMb, timeLimitMin,
+        jobId: job.id, jobDir: this.dir(job.id), projectDir, argv, cpu: res.cpu, memoryMb: res.memoryMb, gpus: res.gpus, gpuIds, timeLimitMin,
         partition: job.partition, userId: user.id, username: user.username,
-        env: await this.compute.env(user, a.project, projectDir, { PYLAB_JOB_ID: job.id }),
+        env: await this.compute.env(user, a.project, projectDir, { PYLAB_JOB_ID: job.id, ...(provider === 'local' ? gpuEnv(gpuIds) : {}) }),
       });
       await this.jobs.update(job.id, { externalId: r.externalId, node: r.node ?? null });
     } catch (e) {

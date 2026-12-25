@@ -1,8 +1,53 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { EventBus } from '../common/events';
 import { AuditLog, Notification, ResourceQuota, SystemSetting, User } from '../entities';
+
+/** The three resource grades. Users start in the first; an administrator moves them up (on request or directly). */
+export const GRADE_IDS = ['basic', 'standard', 'advanced'] as const;
+export type GradeId = (typeof GRADE_IDS)[number];
+
+export interface Grade {
+  id: GradeId;
+  name: string;
+  /** CPUs, memory and GPUs a user may hold at once across their kernel servers and jobs */
+  cpu: number;
+  memoryMb: number;
+  gpus: number;
+  /** total size of the projects the user owns */
+  storageMb: number;
+  maxConcurrentJobs: number;
+  maxWorkspaces: number;
+  workspaceTimeLimitMin: number;
+  jobTimeLimitMin: number;
+}
+
+export const DEFAULT_GRADES: Grade[] = [
+  { id: 'basic', name: 'Basic', cpu: 2, memoryMb: 4096, gpus: 0, storageMb: 5120, maxConcurrentJobs: 2, maxWorkspaces: 2, workspaceTimeLimitMin: 240, jobTimeLimitMin: 720 },
+  { id: 'standard', name: 'Standard', cpu: 4, memoryMb: 16384, gpus: 1, storageMb: 20480, maxConcurrentJobs: 4, maxWorkspaces: 2, workspaceTimeLimitMin: 480, jobTimeLimitMin: 1440 },
+  { id: 'advanced', name: 'Advanced', cpu: 16, memoryMb: 65536, gpus: 2, storageMb: 102400, maxConcurrentJobs: 8, maxWorkspaces: 4, workspaceTimeLimitMin: 1440, jobTimeLimitMin: 4320 },
+];
+
+const GRADE_NUMBERS: (keyof Grade)[] = ['cpu', 'memoryMb', 'gpus', 'storageMb', 'maxConcurrentJobs', 'maxWorkspaces', 'workspaceTimeLimitMin', 'jobTimeLimitMin'];
+
+/** Validate grades sent by an administrator (always the three ids, in order) */
+export function sanitizeGrades(input: any): Grade[] {
+  if (!Array.isArray(input)) throw new BadRequestException('grades must be a list');
+  return DEFAULT_GRADES.map((def) => {
+    const g = input.find((x: any) => x?.id === def.id) || {};
+    const out: any = { id: def.id, name: String(g.name ?? def.name).trim().slice(0, 32) || def.name };
+    for (const k of GRADE_NUMBERS) {
+      const v = Number(g[k] ?? def[k]);
+      const min = k === 'gpus' ? 0 : k === 'cpu' ? 0.25 : 1;
+      if (!Number.isFinite(v) || v < min || v > 1e7) throw new BadRequestException(`${def.name}: invalid ${k}`);
+      out[k] = k === 'cpu' ? Math.round(v * 100) / 100 : Math.round(v);
+    }
+    return out as Grade;
+  });
+}
+
+export type Quota = Omit<ResourceQuota, 'userId'> & { custom: boolean; grade: GradeId; gradeName: string };
 
 export const DEFAULT_SETTINGS: Record<string, any> = {
   /** UI language for the whole platform: en | ru. Only administrators can change it. */
@@ -10,11 +55,8 @@ export const DEFAULT_SETTINGS: Record<string, any> = {
   siteName: 'PyLab',
   registrationOpen: true,
   announcement: '',
-  /** Quota applied to users without an individual quota */
-  defaultQuota: {
-    cpu: 2, memoryMb: 4096, storageMb: 10240, maxConcurrentJobs: 4, maxWorkspaces: 2,
-    workspaceTimeLimitMin: 480, jobTimeLimitMin: 1440,
-  },
+  /** Resource grades (see Grade); a user's limits are their grade's, unless an administrator set an individual quota */
+  grades: DEFAULT_GRADES,
   /** Allow logged-out visitors to browse public projects and the forum */
   guestAccess: true,
   /**
@@ -30,6 +72,7 @@ export class SettingsService {
   constructor(
     @InjectRepository(SystemSetting) private repo: Repository<SystemSetting>,
     @InjectRepository(ResourceQuota) private quotas: Repository<ResourceQuota>,
+    @InjectRepository(User) private users: Repository<User>,
   ) {}
 
   async all(): Promise<Record<string, any>> {
@@ -62,10 +105,24 @@ export class SettingsService {
     };
   }
 
-  async quotaFor(userId: string): Promise<Omit<ResourceQuota, 'userId'> & { custom: boolean }> {
-    const q = await this.quotas.findOne({ where: { userId } });
-    if (q) return { ...q, custom: true };
-    return { ...(await this.get('defaultQuota')), custom: false };
+  async grades(): Promise<Grade[]> {
+    const g = await this.get<Grade[]>('grades');
+    try { return sanitizeGrades(g); } catch { return DEFAULT_GRADES; }
+  }
+
+  async grade(id: string | null | undefined): Promise<Grade> {
+    const all = await this.grades();
+    return all.find((g) => g.id === id) || all[0];
+  }
+
+  /** The user's limits: their grade's, or an individual quota set by an administrator */
+  async quotaFor(userId: string): Promise<Quota> {
+    const [q, user] = await Promise.all([this.quotas.findOne({ where: { userId } }), this.users.findOne({ where: { id: userId }, select: ['id', 'grade'] })]);
+    const g = await this.grade(user?.grade);
+    const base = { grade: g.id, gradeName: g.name };
+    if (q) { const { userId: _, ...rest } = q; return { ...rest, ...base, custom: true }; }
+    const { id: _id, name: _name, ...limits } = g;
+    return { ...limits, ...base, custom: false };
   }
 }
 

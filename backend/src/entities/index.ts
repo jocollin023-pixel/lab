@@ -19,6 +19,8 @@ export class User {
   @Column({ length: 16, default: 'active' }) status: 'active' | 'suspended';
   @Column({ type: 'text', nullable: true, select: false }) hubTokenEnc: string | null;
   @Column({ default: 0 }) reputation: number;
+  /** Resource grade (basic | standard | advanced): the limits come from the admin's grade settings */
+  @Column({ length: 16, default: 'basic' }) grade: string;
   @Column({ type: 'timestamptz', nullable: true }) lastLoginAt: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }
@@ -35,10 +37,27 @@ export class ResourceQuota {
   @Column({ type: 'real', default: 2 }) cpu: number;
   @Column({ default: 4096 }) memoryMb: number;
   @Column({ default: 10240 }) storageMb: number;
+  @Column({ default: 0 }) gpus: number;
   @Column({ default: 4 }) maxConcurrentJobs: number;
   @Column({ default: 2 }) maxWorkspaces: number;
   @Column({ default: 480 }) workspaceTimeLimitMin: number;
   @Column({ default: 1440 }) jobTimeLimitMin: number;
+}
+
+/** A user's request to move to a higher resource grade, decided by an administrator */
+@Entity('grade_requests')
+export class GradeRequest {
+  @PrimaryGeneratedColumn('uuid') id: string;
+  @Index() @Column('uuid') userId: string;
+  @ManyToOne(() => User, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'userId' }) user: User;
+  @Column({ length: 16 }) fromGrade: string;
+  @Column({ length: 16 }) toGrade: string;
+  @Column({ type: 'text', default: '' }) reason: string;
+  @Index() @Column({ length: 16, default: 'pending' }) status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  @Column({ type: 'text', default: '' }) adminNote: string;
+  @Column({ type: 'uuid', nullable: true }) decidedById: string | null;
+  @Column({ type: 'timestamptz', nullable: true }) decidedAt: Date | null;
+  @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }
 
 /** Platform-wide settings (key/value). language, registrationOpen, defaultQuota, announcement ... */
@@ -64,8 +83,8 @@ export class Project {
   @Column({ type: 'uuid', nullable: true }) forkedFromId: string | null;
   @Column({ default: true }) gitEnabled: boolean;
   @Column({ length: 64, default: 'main' }) defaultBranch: string;
-  /** Requested resources for workspaces / jobs: { cpu, memoryMb } */
-  @Column({ type: 'jsonb', default: {} }) resources: { cpu?: number; memoryMb?: number };
+  /** Requested resources for workspaces / jobs: { cpu, memoryMb, gpus } */
+  @Column({ type: 'jsonb', default: {} }) resources: { cpu?: number; memoryMb?: number; gpus?: number };
   @Column({ type: 'text', array: true, default: '{}' }) tags: string[];
   @Column({ default: 0 }) forkCount: number;
   @Column({ default: 0 }) starCount: number;
@@ -157,6 +176,9 @@ export class Workspace {
   @Column({ type: 'varchar', length: 128, nullable: true, select: false }) token: string | null;
   @Column({ type: 'real', default: 1 }) cpu: number;
   @Column({ default: 2048 }) memoryMb: number;
+  @Column({ default: 0 }) gpus: number;
+  /** GPUs given to this kernel server on the local host (device indexes, comma-separated) */
+  @Column({ length: 64, default: '' }) gpuIds: string;
   @Column({ type: 'text', default: '' }) message: string;
   @Column({ type: 'timestamptz', nullable: true }) startedAt: Date | null;
   @Column({ type: 'timestamptz', nullable: true }) stoppedAt: Date | null;
@@ -194,6 +216,9 @@ export class Job {
   @Column({ type: 'varchar', length: 64, nullable: true }) partition: string | null;
   @Column({ type: 'real', default: 1 }) cpu: number;
   @Column({ default: 1024 }) memoryMb: number;
+  @Column({ default: 0 }) gpus: number;
+  /** GPUs given to this job on the local host (device indexes, comma-separated) */
+  @Column({ length: 64, default: '' }) gpuIds: string;
   @Column({ default: 60 }) timeLimitMin: number;
   @Column({ type: 'int', nullable: true }) exitCode: number | null;
   @Column({ type: 'text', default: '' }) message: string;
@@ -357,11 +382,28 @@ export class AuditLog {
   @Index() @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }
 
+/** Project chat: messages between the people working on a project */
+@Entity('chat_messages')
+@Index(['projectId', 'createdAt'])
+export class ChatMessage {
+  @PrimaryGeneratedColumn('uuid') id: string;
+  @Column('uuid') projectId: string;
+  @ManyToOne(() => Project, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'projectId' }) project: Project;
+  @Column('uuid') userId: string;
+  @ManyToOne(() => User, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'userId' }) user: User;
+  @Column({ type: 'text' }) body: string;
+  /** the file the author had open, shown as context ("in analysis.ipynb") */
+  @Column({ type: 'varchar', length: 512, nullable: true }) file: string | null;
+  @Column({ type: 'timestamptz', nullable: true }) editedAt: Date | null;
+  @Column({ default: false }) deleted: boolean;
+  @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
+}
+
 export const ALL_ENTITIES = [
-  User, UserSetting, ResourceQuota, SystemSetting,
+  User, UserSetting, ResourceQuota, GradeRequest, SystemSetting,
   Project, ProjectMember, ProjectInvitation, ProjectActivity, ProjectStar,
   NotebookComment, Workspace, WorkspaceEvent, Job, ComputeNode,
   PullRequest, PullRequestComment,
   ForumCategory, ForumTag, ForumPost, ForumReply, Vote, Report,
-  Notification, AuditLog,
+  Notification, AuditLog, ChatMessage,
 ];

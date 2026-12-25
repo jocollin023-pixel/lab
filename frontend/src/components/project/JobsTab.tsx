@@ -17,7 +17,7 @@ export function SubmitJobModal({ projectId, initialCommand = '', onClose, onSubm
   const [quota, setQuota] = useState<any>(null);
   const [projects, setProjects] = useState<any[]>([]);
   const [scripts, setScripts] = useState<string[]>([]);
-  const [f, setF] = useState({ projectId: projectId || '', name: '', kind: 'python', command: initialCommand, cpu: 1, memoryMb: 1024, timeLimitMin: 60, partition: '' });
+  const [f, setF] = useState({ projectId: projectId || '', name: '', kind: 'python', command: initialCommand, cpu: 1, memoryMb: 1024, gpus: 0, timeLimitMin: 60, partition: '' });
 
   useEffect(() => {
     api.get('/jobs/config').then(setCfg).catch(() => undefined);
@@ -63,6 +63,11 @@ export function SubmitJobModal({ projectId, initialCommand = '', onClose, onSubm
         <div className="field"><label>{t('Memory (MB)')}</label><input type="number" min={256} step={256} max={quota?.memoryMb} value={f.memoryMb} onChange={(e) => setF({ ...f, memoryMb: Number(e.target.value) })} /><div className="hint">{t('max {n}', { n: quota?.memoryMb ?? '—' })}</div></div>
         <div className="field"><label>{t('Time limit (min)')}</label><input type="number" min={1} max={quota?.jobTimeLimitMin} value={f.timeLimitMin} onChange={(e) => setF({ ...f, timeLimitMin: Number(e.target.value) })} /><div className="hint">{t('max {n}', { n: quota?.jobTimeLimitMin ?? '—' })}</div></div>
       </div>
+      <div className="field" style={{ maxWidth: 220 }}>
+        <label>{t('GPUs')}</label>
+        <input type="number" min={0} max={quota?.gpus ?? 0} step={1} value={f.gpus} disabled={!quota?.gpus} onChange={(e) => setF({ ...f, gpus: Math.max(0, Math.round(Number(e.target.value))) })} />
+        <div className="hint">{quota?.gpus ? t('max {n}', { n: quota.gpus }) : t('Your grade has no GPUs')}</div>
+      </div>
       {cfg.provider === 'slurm' && (
         <div className="field">
           <label>{t('Partition')}</label>
@@ -100,7 +105,7 @@ export function JobsTable({ jobs, showProject }: { jobs: any[]; showProject?: bo
               </td>
               {showProject && <td className="small"><Link href={`/projects/${j.project.id}`}>{j.project.name}</Link></td>}
               <td><StatusBadge status={j.status} />{j.exitCode != null && j.status !== 'completed' && <span className="muted small"> ({j.exitCode})</span>}</td>
-              <td className="small muted nowrap">{j.cpu} CPU · {j.memoryMb} MB{j.provider === 'slurm' && j.externalId ? ` · #${j.externalId}` : ''}</td>
+              <td className="small muted nowrap">{j.cpu} CPU · {j.memoryMb} MB{j.gpus ? ` · ${j.gpus} GPU` : ''}{j.provider === 'slurm' && j.externalId ? ` · #${j.externalId}` : ''}</td>
               <td className="small nowrap">{j.startedAt ? duration((j.finishedAt ? new Date(j.finishedAt).getTime() : Date.now()) - new Date(j.startedAt).getTime()) : '—'}</td>
               <td className="small muted nowrap">{ago(j.createdAt, lang)}</td>
             </tr>

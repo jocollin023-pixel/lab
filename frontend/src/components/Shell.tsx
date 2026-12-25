@@ -1,6 +1,6 @@
 'use client';
 import {
-  Bell, BookOpen, Boxes, Compass, Cpu, FolderGit2, LayoutDashboard, LogOut, MessagesSquare, Moon, Search, Settings, Shield, Sun, UserRound, Mail,
+  Bell, BookOpen, Boxes, Compass, Cpu, FolderGit2, Gauge, LayoutDashboard, LogOut, MessagesSquare, Moon, Pin, PinOff, Search, Settings, Shield, Sun, UserRound, Mail,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -16,6 +16,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname() || '/';
   const router = useRouter();
   const [search, setSearch] = useState('');
+  // The sidebar is a slim icon rail that opens over the page on hover or keyboard focus; it can be pinned open
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => { setPinned(localStorage.getItem('pylab.sidebarPinned') === '1'); }, []);
+  const togglePin = () => setPinned((p) => { localStorage.setItem('pylab.sidebarPinned', p ? '0' : '1'); return !p; });
 
   const isAuthPage = PUBLIC_PATHS.includes(path);
   const guestAllowed = path.startsWith('/explore') || path.startsWith('/forum') || path.startsWith('/u/') || path.startsWith('/projects/');
@@ -52,49 +56,56 @@ export function Shell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="app">
+    <div className={`app ${pinned ? 'pinned' : ''}`}>
       <aside className="sidebar">
-        <Link href={user ? '/' : '/explore'} className="brand">
+        <Link href={user ? '/' : '/explore'} className="brand" title={settings.siteName}>
           <span className="brand-logo">Py</span>
-          {settings.siteName}
+          <span className="nav-label">{settings.siteName}</span>
         </Link>
         <nav className="nav">
           {nav.filter((n) => !n.auth || user).map((n) => (
-            <Link key={n.href} href={n.href} className={isActive(n.href) ? 'active' : ''}>
+            <Link key={n.href} href={n.href} className={isActive(n.href) ? 'active' : ''} title={n.label}>
               {n.icon}
-              {n.label}
+              <span className="nav-label">{n.label}</span>
             </Link>
           ))}
           {user && (
             <>
               <div className="nav-section">{t('Personal')}</div>
-              <Link href="/notifications" className={isActive('/notifications') ? 'active' : ''}>
+              <Link href="/notifications" className={isActive('/notifications') ? 'active' : ''} title={t('Notifications')}>
                 <Bell size={17} />
-                {t('Notifications')}
+                <span className="nav-label">{t('Notifications')}</span>
                 {unread > 0 && <span className="count">{unread}</span>}
               </Link>
-              <Link href="/invitations" className={isActive('/invitations') ? 'active' : ''}>
+              <Link href="/invitations" className={isActive('/invitations') ? 'active' : ''} title={t('Invitations')}>
                 <Mail size={17} />
-                {t('Invitations')}
+                <span className="nav-label">{t('Invitations')}</span>
               </Link>
-              <Link href="/settings" className={isActive('/settings') ? 'active' : ''}>
+              <Link href="/resources" className={isActive('/resources') ? 'active' : ''} title={t('Resources')}>
+                <Gauge size={17} />
+                <span className="nav-label">{t('Resources')}</span>
+              </Link>
+              <Link href="/settings" className={isActive('/settings') ? 'active' : ''} title={t('Settings')}>
                 <Settings size={17} />
-                {t('Settings')}
+                <span className="nav-label">{t('Settings')}</span>
               </Link>
             </>
           )}
           {user?.role === 'admin' && (
             <>
               <div className="nav-section">{t('Administration')}</div>
-              <Link href="/admin" className={isActive('/admin') ? 'active' : ''}>
+              <Link href="/admin" className={isActive('/admin') ? 'active' : ''} title={t('Admin console')}>
                 <Shield size={17} />
-                {t('Admin console')}
+                <span className="nav-label">{t('Admin console')}</span>
               </Link>
             </>
           )}
         </nav>
         <div className="sidebar-foot">
-          <BookOpen size={12} style={{ verticalAlign: -1 }} /> {t('Python {v} platform', { v: '3.12' })}
+          <button className="btn ghost icon sm sidebar-pin" onClick={togglePin} title={pinned ? t('Unpin sidebar') : t('Keep sidebar open')} aria-pressed={pinned}>
+            {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          </button>
+          <span className="nav-label"><BookOpen size={12} style={{ verticalAlign: -1 }} /> {t('Python {v} platform', { v: '3.12' })}</span>
         </div>
       </aside>
 

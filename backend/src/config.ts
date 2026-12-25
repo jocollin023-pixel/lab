@@ -67,6 +67,11 @@ export const config = {
      * See src/compute/sandbox.ts.
      */
     sandbox: env('SANDBOX', 'auto'),
+    /** auto: use NVIDIA GPUs found by nvidia-smi (local provider) | none */
+    gpuSupport: env('GPU_SUPPORT', 'auto'),
+    nvidiaSmi: env('NVIDIA_SMI', 'nvidia-smi'),
+    /** Slurm GRES name for GPUs (#SBATCH --gres=<name>:<count>) */
+    slurmGpuGres: env('SLURM_GPU_GRES', 'gpu'),
     slurmPartition: env('SLURM_PARTITION'),
     slurmWorkspacePartition: env('SLURM_WORKSPACE_PARTITION'),
     /** Minutes an idle workspace is kept before automatic shutdown */

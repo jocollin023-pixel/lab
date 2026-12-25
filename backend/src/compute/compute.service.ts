@@ -54,9 +54,12 @@ export class ComputeService {
     return env;
   }
 
-  resources(project: Project, quota: { cpu: number; memoryMb: number }, req?: { cpu?: number; memoryMb?: number }) {
+  resources(project: Project, quota: { cpu: number; memoryMb: number; gpus?: number }, req?: { cpu?: number; memoryMb?: number; gpus?: number }) {
     const cpu = Math.min(quota.cpu, Number(req?.cpu) || project.resources?.cpu || Math.min(1, quota.cpu));
     const memoryMb = Math.min(quota.memoryMb, Number(req?.memoryMb) || project.resources?.memoryMb || Math.min(2048, quota.memoryMb));
-    return { cpu: Math.max(0.25, cpu), memoryMb: Math.max(256, Math.round(memoryMb)) };
+    // GPUs only when asked for (the request, else the project's default); never more than the grade allows
+    const wanted = req?.gpus !== undefined && req?.gpus !== null && String(req.gpus) !== '' ? Number(req.gpus) : Number(project.resources?.gpus) || 0;
+    const gpus = Math.max(0, Math.min(quota.gpus ?? 0, Math.round(wanted) || 0));
+    return { cpu: Math.max(0.25, cpu), memoryMb: Math.max(256, Math.round(memoryMb)), gpus };
   }
 }
