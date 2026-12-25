@@ -200,6 +200,16 @@ Never build a path from user input with `path.join`. Use `safeJoin(root, rel)` f
   - It merges changes made outside the editor (git pull, terminal, upload) back into the open document.
   - It stamps awareness states with the real user name, so nobody can pose as someone else.
 - Viewers (read-only members) receive updates. Their own updates are dropped on the server.
+- **History must stay continuous.** Browsers keep their Y.Doc across reconnects and send what the server lacks.
+  If the server rebuilt the document from the file with a new history, that merge would add a second copy of
+  the whole text. So:
+  - the server saves each document's Yjs state in `DATA_DIR/collab/<sha1(key)>.json` on every save, and
+    `restore()` reopens it with the same history after an unload or a restart, applying file changes made
+    meanwhile on top;
+  - every history has an `epoch`, which `join` returns. A browser whose epoch differs (the saved state was lost)
+    deletes its local content and takes the server's copy instead of merging.
+- Socket handlers are registered synchronously in `handleConnection` and wait for authentication. An event
+  that arrives before its handler exists is dropped, so do not `await` before `client.on(...)`.
 - Client: [lib/collab.ts](../frontend/src/lib/collab.ts), with CodeMirror bindings in CodeEditor and NotebookEditor.
 
 ### Shared notebook kernels

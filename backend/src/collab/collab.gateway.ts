@@ -1,11 +1,13 @@
 import { Logger, OnModuleDestroy } from '@nestjs/common';
 import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Namespace, Socket } from 'socket.io';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { AuthService, AuthUser } from '../common/auth';
+import { config } from '../config';
 import { safeJoin } from '../common/util';
 import { ProjectsService, RANK } from '../projects/projects.service';
 import { ChatService } from './chat';
@@ -19,6 +21,9 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const SAVE_DELAY_MS = 800;
 const UNLOAD_DELAY_MS = 30_000;
 const WATCH_INTERVAL_MS = 1500;
+/** Yjs state of documents, kept across unloads and restarts (see load) */
+const STATE_DIR = path.join(config.dataDir, 'collab');
+const STATE_MAX_AGE_MS = 30 * 24 * 3600_000;
 
 interface Entry {
   key: string;
@@ -36,6 +41,11 @@ interface Entry {
   unloadTimer: NodeJS.Timeout | null;
   written: string;
   mtime: number;
+  /**
+   * Identity of this document's history. Browsers keep their Y.Doc across reconnects; one whose epoch differs
+   * from the server's has an unrelated history, and merging it would duplicate the whole text.
+   */
+  epoch: string;
 }
 
 interface Membership { key: string; canWrite: boolean }
@@ -68,6 +78,7 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
 
   constructor(private auth: AuthService, private projects: ProjectsService, private chat: ChatService) {
     this.watcher = setInterval(() => this.watch(), WATCH_INTERVAL_MS);
+    this.pruneStates();
   }
 
   onModuleDestroy() {
@@ -75,38 +86,49 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     for (const e of this.docs.values()) this.persist(e);
   }
 
-  async handleConnection(client: Socket) {
-    const user = await this.auth.resolve(client.handshake.headers as any).catch(() => null);
-    if (!user) { client.emit('collab:error', { message: 'Login required' }); client.disconnect(true); return; }
-    client.data.user = user;
+  handleConnection(client: Socket) {
+    // Handlers are registered right away: a browser sends 'join' as soon as it is connected, and an event that
+    // arrives before its handler exists is dropped (the editor then waits forever). Each handler waits for the
+    // authentication; events keep their order because they all chain on the same promise.
     client.data.docs = new Map<string, Membership>();
+    client.data.chats = new Set<string>();
+    const authed: Promise<AuthUser | null> = this.auth.resolve(client.handshake.headers as any).catch(() => null).then((user) => {
+      if (!user) { client.emit('collab:error', { message: 'Login required' }); client.disconnect(true); return null; }
+      client.data.user = user;
+      return user;
+    });
+    const on = (ev: string, fn: (...args: any[]) => void) => client.on(ev, (...args: any[]) => {
+      authed.then((u) => {
+        if (u && client.connected) fn(...args);
+        else { const ack = args[args.length - 1]; if (typeof ack === 'function') ack({ error: 'Login required' }); }
+      });
+    });
 
-    client.on('join', (msg, ack) => this.join(client, msg).then((r) => ack?.(r)).catch((e) => ack?.({ error: String(e?.message || e) })));
-    client.on('leave', (msg) => this.leave(client, String(msg?.key || '')));
-    client.on('update', (msg) => this.onUpdate(client, msg));
-    client.on('awareness', (msg) => this.onAwareness(client, msg));
-    client.on('flush', (msg, ack) => { const e = this.docs.get(String(msg?.key || '')); if (e && client.data.docs.has(e.key)) this.persist(e); ack?.({ ok: true }); });
+    on('join', (msg, ack) => this.join(client, msg).then((r) => ack?.(r)).catch((e) => ack?.({ error: String(e?.message || e) })));
+    on('leave', (msg) => this.leave(client, String(msg?.key || '')));
+    on('update', (msg) => this.onUpdate(client, msg));
+    on('awareness', (msg) => this.onAwareness(client, msg));
+    on('flush', (msg, ack) => { const e = this.docs.get(String(msg?.key || '')); if (e && client.data.docs.has(e.key)) this.persist(e); ack?.({ ok: true }); });
 
     // project chat
-    client.data.chats = new Set<string>();
     const safe = (fn: (msg: any) => Promise<any>) => (msg: any, ack?: (r: any) => void) => fn(msg).then((r) => ack?.(r)).catch((e) => ack?.({ error: String(e?.message || e) }));
-    client.on('chat:join', safe((msg) => this.chatJoin(client, String(msg?.projectId || ''))));
-    client.on('chat:leave', (msg) => this.chatLeave(client, String(msg?.projectId || '')));
-    client.on('chat:send', safe(async (msg) => {
+    on('chat:join', safe((msg) => this.chatJoin(client, String(msg?.projectId || ''))));
+    on('chat:leave', (msg) => this.chatLeave(client, String(msg?.projectId || '')));
+    on('chat:send', safe(async (msg) => {
       const projectId = String(msg?.projectId || '');
       if (!client.data.chats.has(projectId)) throw new Error('Join the chat first');
       const message = await this.chat.send(client.data.user, projectId, msg?.body, msg?.file);
       this.ns.to(chatRoom(projectId)).emit('chat:message', { projectId, message });
       return { message };
     }));
-    client.on('chat:delete', safe(async (msg) => {
+    on('chat:delete', safe(async (msg) => {
       const projectId = String(msg?.projectId || '');
       if (!client.data.chats.has(projectId)) throw new Error('Join the chat first');
       const message = await this.chat.remove(client.data.user, projectId, String(msg?.id || ''));
       this.ns.to(chatRoom(projectId)).emit('chat:deleted', { projectId, id: message.id });
       return { ok: true };
     }));
-    client.on('chat:typing', (msg) => {
+    on('chat:typing', (msg) => {
       const projectId = String(msg?.projectId || '');
       if (!client.data.chats.has(projectId)) return;
       const u: AuthUser = client.data.user;
@@ -172,6 +194,7 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     const rel = String(msg?.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
     const a = await this.projects.access(user, projectId);
     if (!a.role) throw new Error('Project not found');
+    if (!client.connected) throw new Error('Disconnected');
     const canWrite = RANK[a.role] >= RANK.editor && !a.project.archived;
     const file = safeJoin(this.projects.dir(projectId), rel);
     const key = `${projectId}:${rel}`;
@@ -187,6 +210,7 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     return {
       key,
       kind: entry.kind,
+      epoch: entry.epoch,
       readOnly: !canWrite,
       update: Y.encodeStateAsUpdate(entry.doc, sv || undefined),
       sv: Y.encodeStateVector(entry.doc),
@@ -203,13 +227,12 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     if (buf.subarray(0, 8000).includes(0)) throw new Error('Binary files cannot be edited');
     const content = buf.toString('utf8');
     const kind = kindOf(rel);
-    const doc = new Y.Doc({ gc: true });
-    loadContent(doc, kind, content);
+    const { doc, epoch } = this.restore(key, kind, content);
     const awareness = new awarenessProtocol.Awareness(doc);
     awareness.setLocalState(null); // the server has no presence of its own
     const entry: Entry = {
       key, projectId, rel, file, kind, doc, awareness, sockets: new Map(), owners: new Map(),
-      saveTimer: null, unloadTimer: null, written: content, mtime: st.mtimeMs,
+      saveTimer: null, unloadTimer: null, written: content, mtime: st.mtimeMs, epoch,
     };
     doc.on('update', (update: Uint8Array, origin: any) => {
       // relay to everyone except the sender; 'reload' (external change) goes to all
@@ -305,6 +328,7 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
 
   private persist(e: Entry) {
     if (e.saveTimer) { clearTimeout(e.saveTimer); e.saveTimer = null; }
+    this.saveState(e);
     let content: string;
     try { content = docContent(e.doc, e.kind); } catch (err: any) { this.log.error(`serialize ${e.key}: ${err.message}`); return; }
     if (content === e.written) return;
@@ -322,6 +346,58 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     }
   }
 
+  /* ---------------- saved Yjs state ---------------- */
+
+  private statePath(key: string) {
+    return path.join(STATE_DIR, createHash('sha1').update(key).digest('hex') + '.json');
+  }
+
+  /**
+   * Open a document with the same history as last time, so browsers that kept it open (through an unload,
+   * a network drop or an API restart) merge cleanly instead of adding a second copy of the text.
+   * Changes made to the file meanwhile are applied on top. Without saved state: a new history (new epoch).
+   */
+  private restore(key: string, kind: DocKind, content: string): { doc: Y.Doc; epoch: string } {
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.statePath(key), 'utf8'));
+      if (saved?.key === key && typeof saved.epoch === 'string' && typeof saved.state === 'string') {
+        const doc = new Y.Doc({ gc: true });
+        Y.applyUpdate(doc, Buffer.from(saved.state, 'base64'), 'load');
+        if (doc.getMap('meta').get('kind') === kind) {
+          if (docContent(doc, kind) !== content) applyExternal(doc, kind, content);
+          return { doc, epoch: saved.epoch };
+        }
+        doc.destroy();
+      }
+    } catch { /* none, unreadable or from another format: start a new history */ }
+    const doc = new Y.Doc({ gc: true });
+    loadContent(doc, kind, content);
+    return { doc, epoch: randomUUID() };
+  }
+
+  private saveState(e: Entry) {
+    try {
+      fs.mkdirSync(STATE_DIR, { recursive: true });
+      const file = this.statePath(e.key);
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ key: e.key, epoch: e.epoch, state: Buffer.from(Y.encodeStateAsUpdate(e.doc)).toString('base64') }));
+      fs.renameSync(tmp, file);
+    } catch (err: any) {
+      this.log.warn(`could not keep the editing state of ${e.key}: ${err.message}`);
+    }
+  }
+
+  /** Forget the state of documents nobody opened for a month */
+  private pruneStates() {
+    try {
+      const now = Date.now();
+      for (const f of fs.readdirSync(STATE_DIR)) {
+        const p = path.join(STATE_DIR, f);
+        if (now - fs.statSync(p).mtimeMs > STATE_MAX_AGE_MS) fs.unlinkSync(p);
+      }
+    } catch {}
+  }
+
   /** Pick up changes made outside the editor */
   private watch() {
     for (const e of this.docs.values()) {
@@ -331,6 +407,7 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
         st = fs.statSync(e.file);
       } catch {
         this.ns.to(room(e.key)).emit('gone', { key: e.key });
+        try { fs.unlinkSync(this.statePath(e.key)); } catch {}
         e.sockets.clear();
         this.unloadNow(e);
         continue;

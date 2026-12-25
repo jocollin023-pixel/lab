@@ -57,6 +57,8 @@ export class CollabDoc {
   private resolveReady!: () => void;
   private rejectReady!: (e: Error) => void;
   private version = 0;
+  /** the server's document history this Y.Doc belongs to (see join) */
+  private epoch = '';
 
   constructor(readonly projectId: string, readonly path: string) {
     this.awareness = new Awareness(this.doc);
@@ -110,9 +112,21 @@ export class CollabDoc {
     this.kind = r.kind;
     this.readOnly = r.readOnly;
     this.you = r.you;
-    Y.applyUpdate(this.doc, toBytes(r.update), 'remote');
-    this.joined = true;
-    // send what the server is missing (edits made while offline)
+    if (this.epoch && r.epoch && r.epoch !== this.epoch) {
+      // The server's copy has a different history (it was reloaded from the file without its saved editing
+      // state). Merging would add a second copy of the whole text, so take the server's version instead.
+      this.resetContent();
+      Y.applyUpdate(this.doc, toBytes(r.update), 'remote');
+      this.epoch = r.epoch;
+      this.joined = true;
+      console.warn(`[collab] ${this.path}: reloaded from the server; changes not yet saved before the reconnect were dropped`);
+    } else {
+      Y.applyUpdate(this.doc, toBytes(r.update), 'remote');
+      this.epoch = r.epoch || this.epoch;
+      this.joined = true;
+    }
+    // send what the server is missing: edits made while offline (after a reset: our old items, all deleted now,
+    // which the server needs before it can accept our next edits)
     if (!this.readOnly) {
       const missing = Y.encodeStateAsUpdate(this.doc, toBytes(r.sv));
       if (missing.length > 2) this.socket.emit('update', { key: this.key, update: missing });
@@ -172,6 +186,17 @@ export class CollabDoc {
   private setStatus(s: CollabStatus) {
     this.status = s;
     this.emit();
+  }
+
+  /** Delete every item of the local document (as a remote change, so editors follow and nothing is sent yet) */
+  private resetContent() {
+    this.doc.transact(() => {
+      const text = this.doc.getText('source');
+      if (text.length) text.delete(0, text.length);
+      const cells = this.doc.getArray('cells');
+      if (cells.length) cells.delete(0, cells.length);
+      // 'meta' (kind, notebook metadata) is left: concurrent values of a key resolve to one of them, never two
+    }, 'remote');
   }
 
   private emit() {
