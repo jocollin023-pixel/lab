@@ -6,79 +6,124 @@ import { EditorView, keymap } from '@codemirror/view';
 import { oneDark } from '@codemirror/theme-one-dark';
 import CodeMirror, { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import {
-  ArrowDown, ArrowUp, ChevronsRight, Code2, Eraser, Play, Plus, Power, RotateCcw, Save, Square, Trash2, Type, Undo2,
+  ArrowDown, ArrowUp, ChevronsRight, Code2, Eraser, Play, Plus, Power, RotateCcw, Square, Trash2, Type, Undo2,
 } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
+import type { Awareness } from 'y-protocols/awareness';
+import * as Y from 'yjs';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
+import { CollabDoc, Peer, useCollab } from '@/lib/collab';
 import { KernelClient, KernelSpec, KernelStatus } from '@/lib/kernel';
-import { applyOutput, Cell, CellType, newCell, Notebook, parseNotebook, serializeNotebook } from '@/lib/notebook';
+import { applyOutput, CellType, newCellId } from '@/lib/notebook';
 import { Markdown } from '../Markdown';
 import { Outputs } from './Outputs';
 
 type RunState = 'queued' | 'running';
 type Advance = 'stay' | 'next' | 'insert';
 
+/** What React needs to know about a cell; the source text itself lives in a Y.Text bound to CodeMirror */
+interface CellSnap {
+  ymap: Y.Map<any>;
+  uid: number;
+  id: string;
+  type: CellType;
+  ytext: Y.Text;
+  outputs: any[];
+  count: number | null;
+}
+
+interface PlainCell { id: string; cell_type: CellType; source: string; outputs: any[]; execution_count: number | null; metadata: any }
+
+const uids = new WeakMap<Y.Map<any>, number>();
+let nextUid = 1;
+const uidOf = (m: Y.Map<any>) => { let u = uids.get(m); if (!u) { u = nextUid++; uids.set(m, u); } return u; };
+
+function makeCell(c: Partial<PlainCell> & { cell_type: CellType }): Y.Map<any> {
+  const m = new Y.Map<any>();
+  const t = new Y.Text();
+  if (c.source) t.insert(0, c.source);
+  m.set('id', c.id || newCellId());
+  m.set('cell_type', c.cell_type);
+  m.set('source', t);
+  m.set('outputs', c.outputs || []);
+  m.set('execution_count', c.execution_count ?? null);
+  m.set('metadata', c.metadata || {});
+  return m;
+}
+const plain = (m: Y.Map<any>): PlainCell => ({
+  id: m.get('id'), cell_type: m.get('cell_type'), source: String(m.get('source')?.toString() ?? ''),
+  outputs: m.get('outputs') || [], execution_count: m.get('execution_count') ?? null, metadata: m.get('metadata') || {},
+});
+
+/** Live view of the cells array; snapshot objects keep their identity while unchanged (memoized cells skip re-rendering) */
+function useCells(arr: Y.Array<Y.Map<any>>): CellSnap[] {
+  const cache = useRef(new Map<Y.Map<any>, CellSnap>());
+  const snap = useRef<CellSnap[] | null>(null);
+  const build = useCallback(() => {
+    snap.current = arr.toArray().map((m) => {
+      const prev = cache.current.get(m);
+      const s: CellSnap = {
+        ymap: m, uid: uidOf(m), id: m.get('id'), type: m.get('cell_type') || 'code', ytext: m.get('source'),
+        outputs: m.get('outputs') || [], count: m.get('execution_count') ?? null,
+      };
+      if (prev && prev.id === s.id && prev.type === s.type && prev.ytext === s.ytext && prev.outputs === s.outputs && prev.count === s.count) return prev;
+      cache.current.set(m, s);
+      return s;
+    });
+  }, [arr]);
+  const subscribe = useCallback((fn: () => void) => {
+    // structure, type, outputs and counts — not keystrokes inside a cell's text
+    const handler = (events: Y.YEvent<any>[]) => {
+      if (events.some((e) => !(e.target instanceof Y.Text))) { build(); fn(); }
+    };
+    arr.observeDeep(handler);
+    return () => arr.unobserveDeep(handler);
+  }, [arr, build]);
+  if (!snap.current) build();
+  return useSyncExternalStore(subscribe, () => snap.current!, () => snap.current!);
+}
+
+/** Re-render on every change of a Y.Text (rendered markdown follows collaborators' typing) */
+function useYText(t: Y.Text, active: boolean) {
+  const subscribe = useCallback((fn: () => void) => { if (!active) return () => undefined; t.observe(fn); return () => t.unobserve(fn); }, [t, active]);
+  return useSyncExternalStore(subscribe, () => t.toString(), () => t.toString());
+}
+
 interface Props {
   project: any;
   path: string;
-  /** notebook JSON as loaded from disk (read once on mount; remount the editor to reload) */
-  content: string;
-  canEdit: boolean;
+  collab: CollabDoc;
   canRun: boolean;
-  /** called (debounced) with the serialized notebook after every change */
-  onChange: (json: string) => void;
-  /** save now with this exact content */
-  onSave: (json: string) => void;
 }
 
-export function NotebookEditor(props: Props) {
-  const { t } = useApp();
-  const parsed = useMemo(() => {
-    try { return { nb: parseNotebook(props.content) }; } catch (e: any) { return { error: String(e.message) }; }
-    // parse once: later prop changes are this editor's own edits echoed back
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  if (!parsed.nb) return <div className="alert err" style={{ margin: 16 }}>{t('This notebook could not be parsed.')} {parsed.error}</div>;
-  return <Editor {...props} initial={parsed.nb} />;
-}
-
-function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: Props & { initial: Notebook }) {
+export function NotebookEditor({ project, path, collab, canRun }: Props) {
   const { t, theme } = useApp();
-  const [nb, setNbState] = useState<Notebook>(initial);
-  const nbRef = useRef(nb);
-  const [activeId, setActiveId] = useState<string | null>(initial.cells[0]?.id ?? null);
+  useCollab(collab);
+  const doc = collab.doc;
+  const arr = useMemo(() => doc.getArray<Y.Map<any>>('cells'), [doc]);
+  const meta = useMemo(() => doc.getMap<any>('meta'), [doc]);
+  const cells = useCells(arr);
+  const canEdit = !collab.readOnly && collab.status !== 'gone';
+  const peers = collab.peers();
+
+  const [activeId, setActiveId] = useState<string | null>(() => arr.get(0)?.get('id') ?? null);
   const [editingMd, setEditingMd] = useState<Set<string>>(() => new Set());
   const [running, setRunning] = useState<Record<string, RunState>>({});
   const [inputReq, setInputReq] = useState<{ cellId: string; prompt: string; password: boolean } | null>(null);
   const [focusReq, setFocusReq] = useState<{ id: string; n: number } | null>(null);
-  const [deleted, setDeleted] = useState<{ cell: Cell; index: number } | null>(null);
-  const changeTimer = useRef<any>(null);
+  const [deleted, setDeleted] = useState<{ cell: PlainCell; index: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const lastKey = useRef('');
 
-  // ---------- model updates ----------
-  const commit = useCallback((next: Notebook) => {
-    nbRef.current = next;
-    setNbState(next);
-    clearTimeout(changeTimer.current);
-    changeTimer.current = setTimeout(() => onChange(serializeNotebook(nbRef.current)), 250);
-  }, [onChange]);
-  const updateCell = useCallback((id: string, fn: (c: Cell) => Cell) => {
-    const cur = nbRef.current;
-    commit({ ...cur, cells: cur.cells.map((c) => (c.id === id ? fn(c) : c)) });
-  }, [commit]);
-  useEffect(() => () => clearTimeout(changeTimer.current), []);
-
-  const save = useCallback(() => {
-    if (!canEdit) return;
-    clearTimeout(changeTimer.current);
-    const json = serializeNotebook(nbRef.current);
-    onChange(json);
-    onSave(json);
-  }, [canEdit, onChange, onSave]);
-
+  const indexOf = (id: string) => arr.toArray().findIndex((m) => m.get('id') === id);
+  const cellById = (id: string) => arr.toArray().find((m) => m.get('id') === id);
   const focusCell = (id: string) => { setActiveId(id); setFocusReq((f) => ({ id, n: (f?.n || 0) + 1 })); };
+
+  // presence: which cell I am in, which cells I am running
+  useEffect(() => { collab.setPresence('cell', activeId); }, [collab, activeId]);
+  useEffect(() => { collab.setPresence('running', Object.keys(running)); }, [collab, running]);
 
   // ---------- kernel ----------
   const [ws, setWs] = useState<any>(null);
@@ -104,7 +149,7 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
     try {
       const sp = await k.kernelSpecs();
       setSpecs(sp.specs);
-      const wanted = nbRef.current.metadata?.kernelspec?.name;
+      const wanted = meta.get('metadata')?.kernelspec?.name;
       await k.start(sp.specs.some((s) => s.name === wanted) ? wanted : sp.default);
       setKernelError('');
       return k;
@@ -112,9 +157,8 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
       setKernelError(String(e.message || e));
       return null;
     }
-  }, [path]);
+  }, [path, meta]);
 
-  // Attach to an already running kernel server on open
   useEffect(() => {
     if (!canRun) return;
     let alive = true;
@@ -122,7 +166,6 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
     return () => { alive = false; kernelRef.current?.dispose(); kernelRef.current = null; };
   }, [canRun, loadWs, connect]);
 
-  /** Make sure a kernel is connected: starts the project's kernel server if needed */
   const ensureKernel = useCallback(async (): Promise<KernelClient | null> => {
     const k = kernelRef.current;
     if (k?.connected) return k;
@@ -145,7 +188,6 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
       if (!w || w.status !== 'running') { setKernelError(t('The kernel server did not start in time.')); setStatus('disconnected'); return null; }
       const c = await connect(w);
       if (!c) return null;
-      // wait until the socket is open
       for (let i = 0; i < 50 && !c.connected; i++) await new Promise((r) => setTimeout(r, 100));
       return c.connected ? c : null;
     })();
@@ -155,103 +197,112 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
 
   // ---------- execution ----------
   const execute = useCallback(async (ids: string[]) => {
-    const cells = ids.map((id) => nbRef.current.cells.find((c) => c.id === id)).filter((c): c is Cell => !!c && c.cell_type === 'code' && !!c.source.trim());
-    if (!cells.length || !canRun) return;
-    setRunning((r) => { const n = { ...r }; cells.forEach((c) => { n[c.id] = 'queued'; }); return n; });
+    const targets = ids.map(cellById).filter((m): m is Y.Map<any> => !!m && m.get('cell_type') === 'code' && !!String(m.get('source')).trim());
+    if (!targets.length || !canRun) return;
+    const idsOf = targets.map((m) => m.get('id') as string);
+    setRunning((r) => { const n = { ...r }; idsOf.forEach((id) => { n[id] = 'queued'; }); return n; });
     const k = await ensureKernel();
-    if (!k) { setRunning((r) => { const n = { ...r }; cells.forEach((c) => delete n[c.id]); return n; }); return; }
-    for (const cell of cells) {
-      updateCell(cell.id, (c) => ({ ...c, outputs: [], execution_count: null }));
+    if (!k) { setRunning((r) => { const n = { ...r }; idsOf.forEach((id) => delete n[id]); return n; }); return; }
+    for (const m of targets) {
+      const id = m.get('id') as string;
+      // outputs go into the shared document (throttled) so collaborators see them live
+      let outputs: any[] = [];
+      let timer: any = null;
+      const flush = () => { timer = null; if (m.doc) m.set('outputs', outputs); };
+      const schedule = () => { if (!timer) timer = setTimeout(flush, 120); };
+      if (m.doc) doc.transact(() => { m.set('outputs', []); m.set('execution_count', null); });
       const outState = { clearPending: false };
       const finish = () => {
-        setRunning((r) => { const n = { ...r }; delete n[cell.id]; return n; });
-        setInputReq((q) => (q?.cellId === cell.id ? null : q));
+        if (timer) { clearTimeout(timer); flush(); }
+        setRunning((r) => { const n = { ...r }; delete n[id]; return n; });
+        setInputReq((q) => (q?.cellId === id ? null : q));
       };
-      k.execute(cell.source, {
+      k.execute(String(m.get('source')), {
         onIOPub: (msg) => {
           if (msg.header.msg_type === 'execute_input') {
-            setRunning((r) => ({ ...r, [cell.id]: 'running' }));
-            updateCell(cell.id, (c) => ({ ...c, execution_count: msg.content.execution_count ?? c.execution_count }));
+            setRunning((r) => ({ ...r, [id]: 'running' }));
+            if (m.doc && msg.content.execution_count != null) m.set('execution_count', msg.content.execution_count);
             return;
           }
-          updateCell(cell.id, (c) => ({ ...c, outputs: applyOutput(c.outputs, msg, outState) }));
+          const next = applyOutput(outputs, msg, outState);
+          if (next !== outputs) { outputs = next; schedule(); }
         },
         onReply: (msg) => {
-          updateCell(cell.id, (c) => ({ ...c, execution_count: msg.content.execution_count ?? c.execution_count }));
+          if (m.doc && msg.content.execution_count != null) m.set('execution_count', msg.content.execution_count);
           if (msg.content.status === 'aborted') finish();
         },
-        onInput: (prompt, password) => setInputReq({ cellId: cell.id, prompt, password }),
+        onInput: (prompt, password) => setInputReq({ cellId: id, prompt, password }),
         onDone: finish,
       });
     }
-  }, [canRun, ensureKernel, updateCell]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canRun, ensureKernel, doc, arr]);
 
   const insertCell = useCallback((index: number, type: CellType = 'code') => {
-    if (!canEdit) return null;
-    const c = newCell(type);
-    const cur = nbRef.current;
-    const cells = [...cur.cells];
-    cells.splice(index, 0, c);
-    commit({ ...cur, cells });
-    if (type === 'markdown') setEditingMd((s) => new Set(s).add(c.id));
-    focusCell(c.id);
-    return c;
-  }, [canEdit, commit]);
+    if (!canEdit) return;
+    const m = makeCell({ cell_type: type });
+    const id = m.get('id');
+    arr.insert(Math.min(Math.max(index, 0), arr.length), [m]);
+    if (type === 'markdown') setEditingMd((s) => new Set(s).add(id));
+    focusCell(id);
+  }, [canEdit, arr]);
 
   const runCell = useCallback((id: string, advance: Advance) => {
-    const cells = nbRef.current.cells;
-    const i = cells.findIndex((c) => c.id === id);
+    const i = indexOf(id);
     if (i < 0) return;
-    const cell = cells[i];
-    if (cell.cell_type === 'markdown') setEditingMd((s) => { const n = new Set(s); n.delete(id); return n; });
-    else if (cell.cell_type === 'code') execute([id]);
+    const m = arr.get(i);
+    if (m.get('cell_type') === 'markdown') setEditingMd((s) => { const n = new Set(s); n.delete(id); return n; });
+    else if (m.get('cell_type') === 'code') execute([id]);
     if (advance === 'insert') insertCell(i + 1);
     else if (advance === 'next') {
-      if (i + 1 < cells.length) focusCell(cells[i + 1].id);
+      if (i + 1 < arr.length) focusCell(arr.get(i + 1).get('id'));
       else if (canEdit) insertCell(i + 1);
     }
-  }, [execute, insertCell, canEdit]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [execute, insertCell, canEdit, arr]);
 
-  const runAll = () => execute(nbRef.current.cells.map((c) => c.id));
+  const runAll = () => execute(arr.toArray().map((m) => m.get('id')));
 
   const deleteCell = (id: string) => {
     if (!canEdit) return;
-    const cur = nbRef.current;
-    const index = cur.cells.findIndex((c) => c.id === id);
+    const index = indexOf(id);
     if (index < 0) return;
-    setDeleted({ cell: cur.cells[index], index });
-    const cells = cur.cells.filter((c) => c.id !== id);
-    commit({ ...cur, cells });
-    const next = cells[Math.min(index, cells.length - 1)];
-    setActiveId(next?.id ?? null);
+    setDeleted({ cell: plain(arr.get(index)), index });
+    arr.delete(index, 1);
+    const next = arr.get(Math.min(index, arr.length - 1));
+    setActiveId(next?.get('id') ?? null);
   };
   const undoDelete = () => {
-    if (!deleted) return;
-    const cur = nbRef.current;
-    const cells = [...cur.cells];
-    cells.splice(Math.min(deleted.index, cells.length), 0, deleted.cell);
-    commit({ ...cur, cells });
-    focusCell(deleted.cell.id);
+    if (!deleted || !canEdit) return;
+    const id = cellById(deleted.cell.id) ? newCellId() : deleted.cell.id;
+    arr.insert(Math.min(deleted.index, arr.length), [makeCell({ ...deleted.cell, id })]);
+    focusCell(id);
     setDeleted(null);
   };
   const moveCell = (id: string, dir: -1 | 1) => {
     if (!canEdit) return;
-    const cur = nbRef.current;
-    const i = cur.cells.findIndex((c) => c.id === id);
+    const i = indexOf(id);
     const j = i + dir;
-    if (i < 0 || j < 0 || j >= cur.cells.length) return;
-    const cells = [...cur.cells];
-    [cells[i], cells[j]] = [cells[j], cells[i]];
-    commit({ ...cur, cells });
+    if (i < 0 || j < 0 || j >= arr.length) return;
+    // Y.Array has no move: re-create the cell at its new place in one transaction
+    const copy = plain(arr.get(i));
+    doc.transact(() => { arr.delete(i, 1); arr.insert(j, [makeCell(copy)]); });
+    focusCell(id);
   };
   const setType = (id: string, type: CellType) => {
-    if (!canEdit) return;
-    updateCell(id, (c) => ({ ...c, cell_type: type, outputs: type === 'code' ? c.outputs : [], execution_count: type === 'code' ? c.execution_count : null }));
+    const m = cellById(id);
+    if (!canEdit || !m || m.get('cell_type') === type) return;
+    doc.transact(() => {
+      m.set('cell_type', type);
+      if (type !== 'code') { m.set('outputs', []); m.set('execution_count', null); }
+    });
     if (type === 'markdown') setEditingMd((s) => new Set(s).add(id));
   };
   const clearOutputs = () => {
-    const cur = nbRef.current;
-    commit({ ...cur, cells: cur.cells.map((c) => (c.cell_type === 'code' ? { ...c, outputs: [], execution_count: null } : c)) });
+    if (!canEdit) return;
+    doc.transact(() => arr.forEach((m) => {
+      if (m.get('cell_type') === 'code' && ((m.get('outputs') || []).length || m.get('execution_count') != null)) { m.set('outputs', []); m.set('execution_count', null); }
+    }));
   };
 
   const interrupt = () => kernel?.interrupt().catch((e) => setKernelError(e.message));
@@ -274,33 +325,27 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
     setRunning({});
     await kernel.changeKernel(name).catch((e) => setKernelError(e.message));
     const s = specs.find((x) => x.name === name);
-    if (s && canEdit) {
-      const cur = nbRef.current;
-      commit({ ...cur, metadata: { ...cur.metadata, kernelspec: { name: s.name, display_name: s.display_name, language: s.language } } });
-    }
+    if (s && canEdit) meta.set('metadata', { ...(meta.get('metadata') || {}), kernelspec: { name: s.name, display_name: s.display_name, language: s.language } });
   };
 
-  // ---------- cell callbacks (stable identity for memoized cells) ----------
+  // ---------- stable callbacks for memoized cells ----------
   const handlers = useRef<CellHandlers>(null as any);
   handlers.current = {
     select: (id) => setActiveId(id),
-    change: (id, src) => updateCell(id, (c) => ({ ...c, source: src })),
     run: runCell,
-    save,
+    save: () => { collab.flush(); },
     editMarkdown: (id) => { if (!canEdit) return; setEditingMd((s) => new Set(s).add(id)); focusCell(id); },
     navigate: (id, dir) => {
-      const cells = nbRef.current.cells;
-      const i = cells.findIndex((c) => c.id === id) + dir;
-      if (i >= 0 && i < cells.length) focusCell(cells[i].id);
+      const i = indexOf(id) + dir;
+      if (i >= 0 && i < arr.length) focusCell(arr.get(i).get('id'));
     },
     escape: () => containerRef.current?.focus(),
     move: moveCell,
     remove: deleteCell,
     inputReply: (v) => { kernelRef.current?.inputReply(v); setInputReq(null); },
   };
-  const stableHandlers = useMemo<CellHandlers>(() => ({
+  const h = useMemo<CellHandlers>(() => ({
     select: (...a) => handlers.current.select(...a),
-    change: (...a) => handlers.current.change(...a),
     run: (...a) => handlers.current.run(...a),
     save: () => handlers.current.save(),
     editMarkdown: (...a) => handlers.current.editMarkdown(...a),
@@ -311,20 +356,19 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
     inputReply: (...a) => handlers.current.inputReply(...a),
   }), []);
 
-  // ---------- command-mode keys (notebook focused, no cell editor focused) ----------
+  // ---------- command-mode keys ----------
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target !== containerRef.current) return;
-    const cells = nbRef.current.cells;
     const i = cells.findIndex((c) => c.id === activeId);
     const id = cells[i]?.id;
     const key = e.key.toLowerCase();
     const double = lastKey.current === key;
     lastKey.current = key;
-    if ((e.ctrlKey || e.metaKey) && key === 's') { e.preventDefault(); save(); return; }
+    if ((e.ctrlKey || e.metaKey) && key === 's') { e.preventDefault(); collab.flush(); return; }
     if (e.key === 'Enter' && e.shiftKey && id) { e.preventDefault(); runCell(id, 'next'); return; }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && id) { e.preventDefault(); runCell(id, 'stay'); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Enter' && id) { e.preventDefault(); if (cells[i].cell_type === 'markdown') stableHandlers.editMarkdown(id); else focusCell(id); }
+    if (e.key === 'Enter' && id) { e.preventDefault(); if (cells[i].type === 'markdown') h.editMarkdown(id); else focusCell(id); }
     else if ((e.key === 'ArrowUp' || key === 'k') && i > 0) { e.preventDefault(); setActiveId(cells[i - 1].id); }
     else if ((e.key === 'ArrowDown' || key === 'j') && i < cells.length - 1) { e.preventDefault(); setActiveId(cells[i + 1].id); }
     else if (key === 'a') { e.preventDefault(); insertCell(Math.max(i, 0)); }
@@ -336,9 +380,22 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
     else if (key === 'i' && double) { interrupt(); lastKey.current = ''; }
   };
 
-  // Warn before leaving with a running kernel request or unsaved edits is handled by the code tab; keep the socket tidy
-  const anyRunning = Object.keys(running).length > 0;
-  const active = nb.cells.find((c) => c.id === activeId) || null;
+  // peers by cell (name tags) and cells somebody else is running ([*] in their colour)
+  const peersKey = JSON.stringify(peers.map((p) => [p.id, p.cell, p.running]));
+  const peersIn = useMemo(() => {
+    const m = new Map<string, Peer[]>();
+    peers.forEach((p) => { if (p.cell) m.set(p.cell, [...(m.get(p.cell) || []), p]); });
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peersKey]);
+  const runningBy = useMemo(() => {
+    const m = new Map<string, Peer>();
+    peers.forEach((p) => (p.running || []).forEach((id) => m.set(id, p)));
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peersKey]);
+
+  const active = cells.find((c) => c.id === activeId) || null;
   const statusLabel: Record<KernelStatus, string> = {
     disconnected: t('No kernel'), connecting: t('Connecting…'), starting: t('Starting kernel…'), idle: t('Idle'),
     busy: t('Busy'), restarting: t('Restarting…'), dead: t('Kernel died'),
@@ -348,22 +405,20 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
   return (
     <div className="nbe">
       <div className="nbe-toolbar">
-        {canEdit && <button className="btn sm ghost icon" title={`${t('Save')} (Ctrl+S)`} onClick={save}><Save size={14} /></button>}
-        {canEdit && <span className="nbe-sep" />}
-        {canEdit && <button className="btn sm ghost" title={t('Insert code cell below (B)')} onClick={() => insertCell(active ? nb.cells.indexOf(active) + 1 : nb.cells.length)}><Plus size={14} /> {t('Code')}</button>}
-        {canEdit && <button className="btn sm ghost" title={t('Insert text cell below')} onClick={() => insertCell(active ? nb.cells.indexOf(active) + 1 : nb.cells.length, 'markdown')}><Plus size={14} /> {t('Text')}</button>}
+        {canEdit && <button className="btn sm ghost" title={t('Insert code cell below (B)')} onClick={() => insertCell(active ? indexOf(active.id) + 1 : arr.length)}><Plus size={14} /> {t('Code')}</button>}
+        {canEdit && <button className="btn sm ghost" title={t('Insert text cell below')} onClick={() => insertCell(active ? indexOf(active.id) + 1 : arr.length, 'markdown')}><Plus size={14} /> {t('Text')}</button>}
         {canRun && (
           <>
-            <span className="nbe-sep" />
+            {canEdit && <span className="nbe-sep" />}
             <button className="btn sm ghost icon" title={`${t('Run cell')} (Shift+Enter)`} disabled={!active} onClick={() => active && runCell(active.id, 'next')}><Play size={14} /></button>
             <button className="btn sm ghost" title={t('Run all cells')} onClick={runAll}><ChevronsRight size={15} /> {t('Run all')}</button>
             <button className="btn sm ghost icon" title={`${t('Interrupt')} (I, I)`} disabled={!kernel || status !== 'busy'} onClick={interrupt}><Square size={13} /></button>
             <button className="btn sm ghost icon" title={t('Restart kernel')} disabled={!kernel} onClick={restart}><RotateCcw size={14} /></button>
           </>
         )}
-        <button className="btn sm ghost icon" title={t('Clear all outputs')} onClick={clearOutputs}><Eraser size={14} /></button>
+        {canEdit && <button className="btn sm ghost icon" title={t('Clear all outputs')} onClick={clearOutputs}><Eraser size={14} /></button>}
         {canEdit && active && (
-          <select className="nbe-type" value={active.cell_type} onChange={(e) => setType(active.id, e.target.value as CellType)} title={t('Cell type (M / Y)')}>
+          <select className="nbe-type" value={active.type} onChange={(e) => setType(active.id, e.target.value as CellType)} title={t('Cell type (M / Y)')}>
             <option value="code">{t('Code')}</option>
             <option value="markdown">{t('Markdown')}</option>
             <option value="raw">{t('Raw')}</option>
@@ -387,34 +442,37 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
         )}
       </div>
       {kernelError && <div className="alert err nbe-alert">{kernelError}</div>}
-      {!canRun && <div className="nbe-note small muted">{canEdit ? t('You can edit this notebook but not run it.') : t('Read-only notebook.')}</div>}
+      {canRun && peers.length > 0 && <div className="nbe-note small muted">{t('Each person runs cells on their own kernel; outputs are shared with everyone.')}</div>}
 
       <div className="nbe-cells" ref={containerRef} tabIndex={0} onKeyDown={onKeyDown}>
-        {nb.cells.map((c, i) => (
+        {cells.map((c, i) => (
           <CellView
-            key={c.id}
+            key={c.uid}
             cell={c}
             index={i}
-            count={nb.cells.length}
+            count={cells.length}
             active={c.id === activeId}
-            editing={c.cell_type !== 'markdown' || editingMd.has(c.id) || !c.source.trim() && canEdit}
+            editing={c.type !== 'markdown' || editingMd.has(c.id)}
             run={running[c.id]}
+            remoteRun={runningBy.get(c.id) || null}
+            here={peersIn.get(c.id) || null}
             readOnly={!canEdit}
             canRun={canRun}
             dark={theme === 'dark'}
             focusN={focusReq?.id === c.id ? focusReq.n : 0}
-            h={stableHandlers}
+            h={h}
+            awareness={collab.awareness}
             input={inputReq?.cellId === c.id ? inputReq : null}
           />
         ))}
         {canEdit && (
           <div className="nbe-add">
-            <button className="btn sm ghost" onClick={() => insertCell(nb.cells.length)}><Code2 size={13} /> {t('Code')}</button>
-            <button className="btn sm ghost" onClick={() => insertCell(nb.cells.length, 'markdown')}><Type size={13} /> {t('Text')}</button>
+            <button className="btn sm ghost" onClick={() => insertCell(arr.length)}><Code2 size={13} /> {t('Code')}</button>
+            <button className="btn sm ghost" onClick={() => insertCell(arr.length, 'markdown')}><Type size={13} /> {t('Text')}</button>
           </div>
         )}
-        {!nb.cells.length && !canEdit && <div className="muted" style={{ padding: 24 }}>{t('Empty notebook')}</div>}
-        {anyRunning && <div className="nbe-spacer" />}
+        {!cells.length && !canEdit && <div className="muted" style={{ padding: 24 }}>{t('Empty notebook')}</div>}
+        {Object.keys(running).length > 0 && <div className="nbe-spacer" />}
       </div>
     </div>
   );
@@ -422,7 +480,6 @@ function Editor({ project, path, initial, canEdit, canRun, onChange, onSave }: P
 
 interface CellHandlers {
   select: (id: string) => void;
-  change: (id: string, src: string) => void;
   run: (id: string, advance: Advance) => void;
   save: () => void;
   editMarkdown: (id: string) => void;
@@ -434,17 +491,17 @@ interface CellHandlers {
 }
 
 const CellView = memo(function CellView({
-  cell, index, count, active, editing, run, readOnly, canRun, dark, focusN, h, input,
+  cell, index, count, active, editing, run, remoteRun, here, readOnly, canRun, dark, focusN, h, awareness, input,
 }: {
-  cell: Cell; index: number; count: number; active: boolean; editing: boolean; run?: RunState; readOnly: boolean; canRun: boolean; dark: boolean;
-  focusN: number; h: CellHandlers; input: { prompt: string; password: boolean } | null;
+  cell: CellSnap; index: number; count: number; active: boolean; editing: boolean; run?: RunState; remoteRun: Peer | null; here: Peer[] | null;
+  readOnly: boolean; canRun: boolean; dark: boolean; focusN: number; h: CellHandlers; awareness: Awareness;
+  input: { prompt: string; password: boolean } | null;
 }) {
   const { t } = useApp();
   const cm = useRef<ReactCodeMirrorRef>(null);
   const [answer, setAnswer] = useState('');
+  const mdText = useYText(cell.ytext, !editing);
 
-  // Focus requests: the editor's view appears one render after mounting, so retry for a few frames.
-  // Rendered markdown has no editor: hand focus to the notebook (command mode) instead.
   useEffect(() => {
     if (!focusN) return;
     let tries = 0;
@@ -469,57 +526,66 @@ const CellView = memo(function CellView({
     const atTop = (v: EditorView) => v.state.doc.lineAt(v.state.selection.main.head).number === 1;
     const atBottom = (v: EditorView) => v.state.doc.lineAt(v.state.selection.main.head).number === v.state.doc.lines;
     return [
-      cell.cell_type === 'code' ? python() : cell.cell_type === 'markdown' ? markdown() : [],
+      cell.type === 'code' ? python() : cell.type === 'markdown' ? markdown() : [],
       EditorView.lineWrapping,
+      // shared text, collaborators' cursors, undo of your own changes only
+      yCollab(cell.ytext, awareness, { undoManager: new Y.UndoManager(cell.ytext) }),
+      keymap.of(yUndoManagerKeymap),
       Prec.highest(keymap.of([
         { key: 'Shift-Enter', run: () => { h.run(id, 'next'); return true; } },
         { key: 'Mod-Enter', run: () => { h.run(id, 'stay'); return true; } },
         { key: 'Alt-Enter', run: () => { h.run(id, 'insert'); return true; } },
         { key: 'Mod-s', preventDefault: true, run: () => { h.save(); return true; } },
       ])),
-      // High (not highest) precedence: above the default cursor keys, below the autocomplete popup,
-      // which keeps Escape and the arrow keys while it is open
       Prec.high(keymap.of([
         { key: 'Escape', run: (v) => { v.contentDOM.blur(); h.escape(); return true; } },
         { key: 'ArrowUp', run: (v) => { if (!atTop(v) || !v.state.selection.main.empty) return false; h.navigate(id, -1); return true; } },
         { key: 'ArrowDown', run: (v) => { if (!atBottom(v) || !v.state.selection.main.empty) return false; h.navigate(id, 1); return true; } },
       ])),
     ];
-  }, [cell.id, cell.cell_type, h]);
+  }, [cell.id, cell.type, cell.ytext, awareness, h]);
 
-  const prompt = cell.cell_type !== 'code' ? '' : run === 'running' ? '[*]' : run === 'queued' ? '[ ]' : `[${cell.execution_count ?? ' '}]`;
+  const busy = run || (remoteRun ? 'running' : undefined);
+  const prompt = cell.type !== 'code' ? '' : busy === 'running' ? '[*]' : busy === 'queued' ? '[ ]' : `[${cell.count ?? ' '}]`;
+  const peerColor = !active && here?.[0] ? here[0].color : undefined;
 
   return (
-    <div className={`nbe-cell ${active ? 'active' : ''} ${run ? 'running' : ''} ${cell.cell_type}`} onMouseDown={() => h.select(cell.id)}>
+    <div className={`nbe-cell ${active ? 'active' : ''} ${busy ? 'running' : ''} ${peerColor ? 'peer' : ''} ${cell.type}`} onMouseDown={() => h.select(cell.id)}
+      style={peerColor ? ({ '--peer': peerColor } as React.CSSProperties) : undefined}>
       <div className="nbe-gutter">
-        {cell.cell_type === 'code' && canRun ? (
+        {cell.type === 'code' && canRun ? (
           <button className="nbe-run" title={t('Run cell')} onClick={() => h.run(cell.id, 'stay')}>
             {run === 'running' ? <span className="spinner" /> : <Play size={12} />}
           </button>
         ) : null}
-        <span className={`nbe-prompt ${run ? 'busy' : ''}`}>{prompt}</span>
+        <span className={`nbe-prompt ${busy ? 'busy' : ''}`} title={remoteRun && !run ? t('{name} is running this cell', { name: remoteRun.name }) : undefined}
+          style={remoteRun && !run ? { color: remoteRun.color } : undefined}>{prompt}</span>
       </div>
       <div className="nbe-body">
+        {here && (
+          <div className="nbe-peers">
+            {here.map((p) => <span key={p.id} className="nbe-peer" style={{ background: p.color }}>{p.name}</span>)}
+          </div>
+        )}
         {editing ? (
           <div className="nbe-src">
             <CodeMirror
               ref={cm}
-              value={cell.source}
+              value={cell.ytext.toString()}
               theme={dark ? oneDark : 'light'}
               extensions={extensions}
               readOnly={readOnly}
               editable={!readOnly}
-              placeholder={cell.cell_type === 'markdown' ? t('Markdown text… (Shift+Enter to render)') : ''}
-              onChange={(v) => h.change(cell.id, v)}
-              basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, autocompletion: true, bracketMatching: true, closeBrackets: true, indentOnInput: true, tabSize: 4 }}
+              placeholder={cell.type === 'markdown' ? t('Markdown text… (Shift+Enter to render)') : ''}
+              basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, autocompletion: true, bracketMatching: true, closeBrackets: true, indentOnInput: true, tabSize: 4, history: false, historyKeymap: false }}
             />
           </div>
         ) : (
           <div className="nbe-md" onDoubleClick={() => h.editMarkdown(cell.id)}>
-            <Markdown mentions={false}>{cell.source}</Markdown>
+            {mdText.trim() ? <Markdown mentions={false}>{mdText}</Markdown> : <span className="muted small">{t('Double-click to write text')}</span>}
           </div>
         )}
-        {cell.cell_type === 'code' && <Outputs outputs={cell.outputs} />}
+        {cell.type === 'code' && <Outputs outputs={cell.outputs} />}
         {input && (
           <form className="nbe-input" onSubmit={(e) => { e.preventDefault(); h.inputReply(answer); setAnswer(''); }}>
             <span className="mono small">{input.prompt}</span>

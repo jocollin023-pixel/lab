@@ -12,11 +12,19 @@ import { Markdown } from '../Markdown';
 import { NotebookView } from '../NotebookView';
 import { NotebookEditor } from '../notebook/NotebookEditor';
 import { emptyNotebook } from '@/lib/notebook';
+import { CollabDoc } from '@/lib/collab';
+import { LiveStatus } from '../LiveStatus';
 import { Avatar, Empty, Modal, PromptModal } from '../ui';
 import { Entry, FileTree, iconFor } from './FileTree';
 import { SubmitJobModal } from './JobsTab';
 
-interface OpenFile { path: string; content: string; saved: string; mtime?: number; binary?: boolean; kind: 'text' | 'image' | 'notebook' | 'binary'; rev?: number }
+interface OpenFile {
+  path: string; content: string; saved: string; mtime?: number; binary?: boolean; kind: 'text' | 'image' | 'notebook' | 'binary'; rev?: number;
+  /** live (real-time collaborative) editing: the shared document is the source of truth and the server saves it */
+  collab?: CollabDoc;
+  live?: 'connecting' | 'ready' | 'failed';
+  liveError?: string;
+}
 
 const IMG = /\.(png|jpe?g|gif|svg|webp)$/i;
 
@@ -43,7 +51,8 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
   const consoleRef = useRef<HTMLPreElement>(null);
 
   const cur = files.find((f) => f.path === active) || null;
-  const dirty = (f: OpenFile) => f.kind !== 'image' && f.kind !== 'binary' && f.content !== f.saved;
+  const dirty = (f: OpenFile) => f.kind !== 'image' && f.kind !== 'binary' && f.live !== 'ready' && f.live !== 'connecting' && f.content !== f.saved;
+  const isLive = (f: OpenFile | null) => !!f && f.live === 'ready' && !!f.collab;
 
   const open = useCallback(async (path: string) => {
     setActive(path);
@@ -55,8 +64,30 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
     const r = await act(() => api.get(`/projects/${pid}/files/content` + q({ path })));
     if (!r) return;
     const kind = r.binary ? 'binary' : path.endsWith('.ipynb') ? 'notebook' : 'text';
-    setFiles((fs) => (fs.some((f) => f.path === path) ? fs : [...fs, { path, content: r.content ?? '', saved: r.content ?? '', mtime: r.mtime, kind }]));
-  }, [files, pid, act]);
+    const collab = kind === 'binary' ? undefined : new CollabDoc(pid, path);
+    let added = false;
+    setFiles((fs) => {
+      if (fs.some((f) => f.path === path)) return fs;
+      added = true;
+      return [...fs, { path, content: r.content ?? '', saved: r.content ?? '', mtime: r.mtime, kind, collab, live: collab ? 'connecting' : undefined }];
+    });
+    if (!collab) return;
+    // live editing; if the document cannot be shared (too large, offline server) fall back to save-based editing
+    const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error(t('Live editing is not available right now.'))), 10_000));
+    try {
+      await Promise.race([collab.ready, timeout]);
+      setFiles((fs) => fs.map((f) => (f.collab === collab ? { ...f, live: 'ready' } : f)));
+    } catch (e: any) {
+      collab.destroy();
+      setFiles((fs) => fs.map((f) => (f.collab === collab ? { ...f, collab: undefined, live: 'failed', liveError: e.message } : f)));
+    }
+    if (!added) collab.destroy();
+  }, [files, pid, act, t]);
+
+  // leave all shared documents when the tab is closed
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  useEffect(() => () => filesRef.current.forEach((f) => f.collab?.destroy()), []);
 
   useEffect(() => {
     if (initialFile) open(initialFile);
@@ -72,6 +103,7 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
   const close = (path: string) => {
     const f = files.find((x) => x.path === path);
     if (f && dirty(f) && !confirm(t('Discard unsaved changes to {f}?', { f: path }))) return;
+    f?.collab?.destroy();
     const rest = files.filter((x) => x.path !== path);
     setFiles(rest);
     if (active === path) setActive(rest[rest.length - 1]?.path || null);
@@ -80,6 +112,7 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
   /** Save the active file. `content` overrides the stored text (the notebook editor passes its latest state). */
   const save = useCallback(async (force = false, content?: string): Promise<void> => {
     if (!cur || !canEdit) return;
+    if (cur.live === 'ready' && cur.collab) { await cur.collab.flush(); return; }
     const text = content ?? cur.content;
     if (text === cur.saved && !force) return;
     try {
@@ -114,7 +147,7 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
 
   const startRun = useCallback(async () => {
     if (!cur || !cur.path.endsWith('.py') || !canRun) return;
-    if (dirty(cur)) await save();
+    if (dirty(cur) || isLive(cur)) await save();
     const r = await act(() => api.post(`/projects/${pid}/runs`, { path: cur.path, args }));
     if (r) {
       setRun({ id: r.id, path: r.path, exit: null, out: [{ stream: 'sys', data: `$ python ${r.path} ${args}\n` }] });
@@ -239,9 +272,11 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
           {cur ? (
             <>
               <div className="editor-toolbar">
-                <span className="path">{cur.path}{!canEdit && ` · ${t('read-only')}`}</span>
-                {cur.kind === 'text' && canEdit && <button className="btn sm" disabled={!dirty(cur)} onClick={() => save()}><Save size={13} /> {t('Save')}</button>}
-                {cur.kind !== 'image' && <button className="btn sm ghost icon" title={t('Reload from disk')} onClick={reload}><RefreshCw size={13} /></button>}
+                <span className="path">{cur.path}{(!canEdit || cur.collab?.readOnly) && ` · ${t('read-only')}`}</span>
+                {isLive(cur) && <LiveStatus collab={cur.collab!} />}
+                {cur.live === 'connecting' && <span className="small muted"><span className="spinner" style={{ width: 11, height: 11, verticalAlign: -1 }} /> {t('Connecting…')}</span>}
+                {!isLive(cur) && cur.live !== 'connecting' && cur.kind === 'text' && canEdit && <button className="btn sm" disabled={!dirty(cur)} onClick={() => save()}><Save size={13} /> {t('Save')}</button>}
+                {!isLive(cur) && cur.live !== 'connecting' && cur.kind !== 'image' && <button className="btn sm ghost icon" title={t('Reload from disk')} onClick={reload}><RefreshCw size={13} /></button>}
                 <button className="btn sm ghost" onClick={() => setShowComments((s) => !s)}><MessageSquare size={13} /> {t('Comments')}</button>
                 {isPy && canRun && (
                   <>
@@ -251,27 +286,28 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
                     ) : (
                       <button className="btn sm ok" onClick={startRun} title="F5 / Shift+Enter"><Play size={13} /> {t('Run')}</button>
                     )}
-                    <button className="btn sm" title={t('Submit as batch job')} onClick={() => setJobFor(cur.path)}><Briefcase size={13} /> {t('Job')}</button>
+                    <button className="btn sm" title={t('Submit as batch job')} onClick={async () => { if (isLive(cur)) await cur.collab!.flush(); setJobFor(cur.path); }}><Briefcase size={13} /> {t('Job')}</button>
                   </>
                 )}
               </div>
               <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
                 <div className="split-v">
                   <div className="editor-area">
-                    {cur.kind === 'text' && <CodeEditor path={cur.path} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
+                    {cur.live === 'failed' && <div className="alert warn live-fallback">{t('Live editing is off for this file: {reason}. Changes are saved with the Save button.', { reason: cur.liveError || '' })}</div>}
+                    {cur.collab?.status === 'gone' && <div className="alert err live-fallback">{t('This file was deleted or renamed. Live editing stopped.')}</div>}
+                    {cur.kind === 'text' && cur.live === 'connecting' && <div className="editor-loading"><span className="spinner" /></div>}
+                    {cur.kind === 'text' && isLive(cur) && (
+                      <CodeEditor key={`live:${cur.path}`} path={cur.path} collab={{ ytext: cur.collab!.doc.getText('source'), awareness: cur.collab!.awareness }}
+                        readOnly={cur.collab!.readOnly || cur.collab!.status === 'gone'} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />
+                    )}
+                    {cur.kind === 'text' && !cur.live && <CodeEditor path={cur.path} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
+                    {cur.kind === 'text' && cur.live === 'failed' && <CodeEditor key={`rest:${cur.path}`} path={cur.path} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
                     {cur.kind === 'image' && <div className="image-preview"><img src={`/api/projects/${pid}/files/raw${q({ path: cur.path })}`} alt={cur.path} /></div>}
                     {cur.kind === 'binary' && <Empty title={t('Binary file')}><a className="btn" href={`/api/projects/${pid}/files/raw${q({ path: cur.path, download: 1 })}`}><Download size={14} /> {t('Download')}</a></Empty>}
-                    {cur.kind === 'notebook' && (
-                      <NotebookEditor
-                        key={`${cur.path}:${cur.rev || 0}`}
-                        project={project}
-                        path={cur.path}
-                        content={cur.content}
-                        canEdit={canEdit}
-                        canRun={canRun}
-                        onChange={(v) => setFiles((fs) => fs.map((f) => (f.path === cur.path ? { ...f, content: v } : f)))}
-                        onSave={(json) => save(false, json)}
-                      />
+                    {cur.kind === 'notebook' && cur.live === 'connecting' && <div className="editor-loading"><span className="spinner" /></div>}
+                    {cur.kind === 'notebook' && isLive(cur) && <NotebookEditor key={`live:${cur.path}`} project={project} path={cur.path} collab={cur.collab!} canRun={canRun} />}
+                    {cur.kind === 'notebook' && cur.live === 'failed' && (
+                      <div style={{ overflow: 'auto', height: '100%', padding: 16 }}><NotebookView content={cur.content} /></div>
                     )}
                   </div>
                   {run && (

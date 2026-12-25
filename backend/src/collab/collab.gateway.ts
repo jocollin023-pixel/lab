@@ -1,0 +1,288 @@
+import { Logger, OnModuleDestroy } from '@nestjs/common';
+import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import * as fs from 'fs';
+import * as path from 'path';
+import type { Namespace, Socket } from 'socket.io';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import * as Y from 'yjs';
+import { AuthService, AuthUser } from '../common/auth';
+import { safeJoin } from '../common/util';
+import { ProjectsService, RANK } from '../projects/projects.service';
+import { applyExternal, docContent, DocKind, kindOf, loadContent } from './ydoc';
+
+const MAX_BYTES = 4 * 1024 * 1024;
+const SAVE_DELAY_MS = 800;
+const UNLOAD_DELAY_MS = 30_000;
+const WATCH_INTERVAL_MS = 1500;
+
+/** Cursor / avatar colours; chosen from the user id so they are stable across sessions */
+const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5'];
+export function userColor(id: string) {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+
+interface Entry {
+  key: string;
+  projectId: string;
+  rel: string;
+  file: string;
+  kind: DocKind;
+  doc: Y.Doc;
+  awareness: awarenessProtocol.Awareness;
+  /** socket id → awareness client ids announced by that socket */
+  sockets: Map<string, Set<number>>;
+  /** awareness client id → owning socket id */
+  owners: Map<number, string>;
+  saveTimer: NodeJS.Timeout | null;
+  unloadTimer: NodeJS.Timeout | null;
+  written: string;
+  mtime: number;
+}
+
+interface Membership { key: string; canWrite: boolean }
+
+const room = (key: string) => 'doc:' + key;
+const bytes = (v: any): Uint8Array | null => {
+  if (v instanceof Uint8Array) return v;
+  if (Buffer.isBuffer(v)) return new Uint8Array(v);
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  return null;
+};
+
+/**
+ * Real-time collaboration for project files (socket.io namespace /collab).
+ * Each open file is a Yjs document kept in memory while anyone has it open. Edits from editors are merged
+ * (CRDT) and relayed to everyone in the room; the server writes the file shortly after the last change.
+ * Changes made outside the editor (git, terminal, uploads) are detected and merged into the open document.
+ * Viewers receive updates but their edits are ignored. Presence (names, colours, cursors) uses Yjs awareness;
+ * the server stamps each state with the real user name so nobody can pose as someone else.
+ */
+@WebSocketGateway({ namespace: '/collab', cors: { origin: true, credentials: true } })
+export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
+  @WebSocketServer() ns!: Namespace;
+  private log = new Logger('Collab');
+  private docs = new Map<string, Entry>();
+  private watcher: NodeJS.Timeout;
+
+  constructor(private auth: AuthService, private projects: ProjectsService) {
+    this.watcher = setInterval(() => this.watch(), WATCH_INTERVAL_MS);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.watcher);
+    for (const e of this.docs.values()) this.persist(e);
+  }
+
+  async handleConnection(client: Socket) {
+    const user = await this.auth.resolve(client.handshake.headers as any).catch(() => null);
+    if (!user) { client.emit('collab:error', { message: 'Login required' }); client.disconnect(true); return; }
+    client.data.user = user;
+    client.data.docs = new Map<string, Membership>();
+
+    client.on('join', (msg, ack) => this.join(client, msg).then((r) => ack?.(r)).catch((e) => ack?.({ error: String(e?.message || e) })));
+    client.on('leave', (msg) => this.leave(client, String(msg?.key || '')));
+    client.on('update', (msg) => this.onUpdate(client, msg));
+    client.on('awareness', (msg) => this.onAwareness(client, msg));
+    client.on('flush', (msg, ack) => { const e = this.docs.get(String(msg?.key || '')); if (e && client.data.docs.has(e.key)) this.persist(e); ack?.({ ok: true }); });
+  }
+
+  handleDisconnect(client: Socket) {
+    for (const key of [...(client.data.docs?.keys() || [])]) this.leave(client, key);
+  }
+
+  /* ---------------- membership ---------------- */
+
+  private async join(client: Socket, msg: any) {
+    const user: AuthUser = client.data.user;
+    const projectId = String(msg?.projectId || '');
+    const rel = String(msg?.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const a = await this.projects.access(user, projectId);
+    if (!a.role) throw new Error('Project not found');
+    const canWrite = RANK[a.role] >= RANK.editor && !a.project.archived;
+    const file = safeJoin(this.projects.dir(projectId), rel);
+    const key = `${projectId}:${rel}`;
+
+    const entry = this.docs.get(key) || this.load(key, projectId, rel, file);
+    if (entry.unloadTimer) { clearTimeout(entry.unloadTimer); entry.unloadTimer = null; }
+    entry.sockets.set(client.id, entry.sockets.get(client.id) || new Set());
+    client.data.docs.set(key, { key, canWrite });
+    client.join(room(key));
+
+    const sv = bytes(msg?.sv);
+    const states = [...entry.awareness.getStates().keys()];
+    return {
+      key,
+      kind: entry.kind,
+      readOnly: !canWrite,
+      update: Y.encodeStateAsUpdate(entry.doc, sv || undefined),
+      sv: Y.encodeStateVector(entry.doc),
+      awareness: states.length ? awarenessProtocol.encodeAwarenessUpdate(entry.awareness, states) : null,
+      you: { id: user.id, name: user.username, color: userColor(user.id) },
+    };
+  }
+
+  private load(key: string, projectId: string, rel: string, file: string): Entry {
+    const st = fs.statSync(file); // throws ENOENT → "file not found" for the client
+    if (!st.isFile()) throw new Error('Not a file');
+    if (st.size > MAX_BYTES) throw new Error('File is too large for live editing');
+    const buf = fs.readFileSync(file);
+    if (buf.subarray(0, 8000).includes(0)) throw new Error('Binary files cannot be edited');
+    const content = buf.toString('utf8');
+    const kind = kindOf(rel);
+    const doc = new Y.Doc({ gc: true });
+    loadContent(doc, kind, content);
+    const awareness = new awarenessProtocol.Awareness(doc);
+    awareness.setLocalState(null); // the server has no presence of its own
+    const entry: Entry = {
+      key, projectId, rel, file, kind, doc, awareness, sockets: new Map(), owners: new Map(),
+      saveTimer: null, unloadTimer: null, written: content, mtime: st.mtimeMs,
+    };
+    doc.on('update', (update: Uint8Array, origin: any) => {
+      // relay to everyone except the sender; 'reload' (external change) goes to all
+      const target = typeof origin === 'string' && entry.sockets.has(origin) ? this.ns.to(room(key)).except(origin) : this.ns.to(room(key));
+      target.emit('update', { key, update });
+      if (origin !== 'reload' && origin !== 'load') this.scheduleSave(entry);
+    });
+    this.docs.set(key, entry);
+    return entry;
+  }
+
+  private leave(client: Socket, key: string) {
+    const e = this.docs.get(key);
+    client.data.docs?.delete(key);
+    client.leave(room(key));
+    if (!e) return;
+    const ids = [...(e.sockets.get(client.id) || [])];
+    e.sockets.delete(client.id);
+    ids.forEach((id) => e.owners.delete(id));
+    if (ids.length) {
+      awarenessProtocol.removeAwarenessStates(e.awareness, ids, 'server');
+      this.ns.to(room(key)).emit('awareness', { key, update: awarenessProtocol.encodeAwarenessUpdate(e.awareness, ids) });
+    }
+    if (!e.sockets.size && !e.unloadTimer) {
+      this.persist(e);
+      e.unloadTimer = setTimeout(() => this.unload(e), UNLOAD_DELAY_MS);
+    }
+  }
+
+  private unload(e: Entry) {
+    if (e.sockets.size) return;
+    this.persist(e);
+    e.awareness.destroy();
+    e.doc.destroy();
+    this.docs.delete(e.key);
+  }
+
+  /* ---------------- sync ---------------- */
+
+  private onUpdate(client: Socket, msg: any) {
+    const key = String(msg?.key || '');
+    const m: Membership | undefined = client.data.docs?.get(key);
+    const e = this.docs.get(key);
+    const update = bytes(msg?.update);
+    if (!m || !e || !update) return;
+    if (!m.canWrite) { client.emit('collab:readonly', { key }); return; }
+    try {
+      Y.applyUpdate(e.doc, update, client.id);
+    } catch (err: any) {
+      this.log.warn(`bad update for ${key}: ${err.message}`);
+    }
+  }
+
+  private onAwareness(client: Socket, msg: any) {
+    const key = String(msg?.key || '');
+    const e = this.docs.get(key);
+    const update = bytes(msg?.update);
+    if (!e || !update || !client.data.docs?.has(key)) return;
+    const user: AuthUser = client.data.user;
+    const mine = e.sockets.get(client.id)!;
+    let changed: number[] = [];
+    const listener = ({ added, updated, removed }: any) => { changed = [...added, ...updated, ...removed]; };
+    e.awareness.on('update', listener);
+    try {
+      // reject states for client ids owned by another socket
+      const before = new Map([...e.owners]);
+      awarenessProtocol.applyAwarenessUpdate(e.awareness, update, client.id);
+      changed = changed.filter((id) => {
+        const owner = before.get(id);
+        if (owner && owner !== client.id) return false;
+        e.owners.set(id, client.id);
+        mine.add(id);
+        return true;
+      });
+    } finally {
+      e.awareness.off('update', listener);
+    }
+    if (!changed.length) return;
+    // stamp the authenticated identity
+    for (const id of changed) {
+      const st = e.awareness.getStates().get(id);
+      if (st) st.user = { ...(st.user || {}), id: user.id, name: user.username, color: userColor(user.id), colorLight: userColor(user.id) + '33' };
+    }
+    this.ns.to(room(key)).except(client.id).emit('awareness', { key, update: awarenessProtocol.encodeAwarenessUpdate(e.awareness, changed) });
+  }
+
+  /* ---------------- persistence ---------------- */
+
+  private scheduleSave(e: Entry) {
+    if (e.saveTimer) clearTimeout(e.saveTimer);
+    e.saveTimer = setTimeout(() => this.persist(e), SAVE_DELAY_MS);
+  }
+
+  private persist(e: Entry) {
+    if (e.saveTimer) { clearTimeout(e.saveTimer); e.saveTimer = null; }
+    let content: string;
+    try { content = docContent(e.doc, e.kind); } catch (err: any) { this.log.error(`serialize ${e.key}: ${err.message}`); return; }
+    if (content === e.written) return;
+    try {
+      fs.mkdirSync(path.dirname(e.file), { recursive: true });
+      const tmp = `${e.file}.pylab-${process.pid}.tmp`;
+      fs.writeFileSync(tmp, content);
+      fs.renameSync(tmp, e.file);
+      e.written = content;
+      e.mtime = fs.statSync(e.file).mtimeMs;
+      this.ns.to(room(e.key)).emit('saved', { key: e.key, at: Date.now() });
+    } catch (err: any) {
+      this.log.error(`write ${e.key}: ${err.message}`);
+      this.ns.to(room(e.key)).emit('collab:error', { key: e.key, message: 'Could not save: ' + err.message });
+    }
+  }
+
+  /** Pick up changes made outside the editor */
+  private watch() {
+    for (const e of this.docs.values()) {
+      if (e.saveTimer) continue; // our own write is pending; check again afterwards
+      let st: fs.Stats;
+      try {
+        st = fs.statSync(e.file);
+      } catch {
+        this.ns.to(room(e.key)).emit('gone', { key: e.key });
+        e.sockets.clear();
+        this.unloadNow(e);
+        continue;
+      }
+      if (st.mtimeMs === e.mtime) continue;
+      e.mtime = st.mtimeMs;
+      let content: string;
+      try { content = fs.readFileSync(e.file, 'utf8'); } catch { continue; }
+      if (content === e.written) continue;
+      try {
+        applyExternal(e.doc, e.kind, content);
+        e.written = content;
+        this.ns.to(room(e.key)).emit('reloaded', { key: e.key });
+      } catch (err: any) {
+        this.log.warn(`external change to ${e.key} could not be merged: ${err.message}`);
+      }
+    }
+  }
+
+  private unloadNow(e: Entry) {
+    if (e.saveTimer) clearTimeout(e.saveTimer);
+    if (e.unloadTimer) clearTimeout(e.unloadTimer);
+    e.awareness.destroy();
+    e.doc.destroy();
+    this.docs.delete(e.key);
+  }
+}

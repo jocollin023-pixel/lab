@@ -1,3 +1,4 @@
+import { CollabGateway } from './collab/collab.gateway';
 import { Controller, Get, Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -52,7 +53,7 @@ const db = config.db.url
   providers: [
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
     AuthService, EventBus, SettingsService, AuditService, NotificationsService, RealtimeGateway,
-    GitService, ProjectsService, RegistryService, ComputeService, JobsService, WorkspacesService, RunsService, TerminalGateway,
+    GitService, ProjectsService, RegistryService, ComputeService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway,
   ],
 })
 export class AppModule {}

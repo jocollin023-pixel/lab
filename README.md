@@ -23,9 +23,10 @@ browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend 
 | Dashboard | Recent projects, running jobs/workspaces, invitations, starred projects, forum activity, quota usage |
 | Projects | Templates (basic / data-science / simulation / empty), public/internal/private visibility, stars, activity feed, import from a Git URL, fork (with full history) |
 | Roles | owner · admin · editor · viewer · guest, with a per-member "can execute" flag. Invitations by user or by link, ownership transfer |
-| Editor | File tree (upload, rename, copy, archive download), CodeMirror editor with save-conflict detection, line comments, file history |
+| Editor | File tree (upload, rename, copy, archive download), CodeMirror editor, line comments, file history |
+| Real-time collaboration | Python and other text files and notebooks are shared live documents (Yjs CRDT): everyone with the file open sees edits, cursors and names as they happen; notebook outputs appear for everyone while a cell runs, with name tags on the cell each person is in. The server saves automatically; changes from git, the terminal or uploads flow into open editors. Viewers watch read-only; undo only reverts your own changes; offline edits merge on reconnect |
 | Execution | Interactive runs with streamed output and stdin; a terminal (PTY when `node-pty` is installed); batch jobs with CPU/memory/time limits and partition choice, live logs, outputs, cancel, re-run |
-| Notebooks | PyLab's own notebook editor (no JupyterLab): code, Markdown and raw cells, run cell / run all / interrupt / restart, kernel selection (including project `.venv` kernels), streamed output, images, sandboxed HTML (pandas tables), ANSI tracebacks, `input()`, Jupyter-style keyboard shortcuts, `.ipynb` files saved with conflict detection. Kernels run in a bare Jupyter server (`jupyter_server` + `ipykernel`) per user and project, reached through an authenticated proxy at `/jupyter/<id>/`. The server starts on the first run and stops when idle |
+| Notebooks | PyLab's own notebook editor (no JupyterLab): code, Markdown and raw cells, run cell / run all / interrupt / restart, kernel selection (including project `.venv` kernels), streamed output, images, sandboxed HTML (pandas tables), ANSI tracebacks, `input()`, Jupyter-style keyboard shortcuts, autosaved `.ipynb` files. Kernels run in a bare Jupyter server (`jupyter_server` + `ipykernel`) per user and project, reached through an authenticated proxy at `/jupyter/<id>/`. The server starts on the first run and stops when idle |
 | Environment | Per-project `.venv`, `requirements.txt` sync, installs from the private registry (pip points to py-node-hub automatically) |
 | Git | Status, staged diff, commit, log, commit view, branches, checkout, merge, remotes, push/pull, restore. Pull requests between branches and from forks, with diff, comments and merge |
 | Compute | `ComputeProvider` abstraction: **Local** (systemd-run cgroup scopes or prlimit) and **Slurm** (sbatch/squeue/sacct/scancel/sinfo). Admins set quotas per user |
@@ -185,14 +186,16 @@ The following are tested:
 - the terminal;
 - notebook kernels through the authenticated proxy: output, images, HTML, errors, `input()`, interrupt, and cross-site refusal;
 - the notebook file model (round trip, stream merging, progress bars);
+- real-time collaboration: two-client server tests (merging, permissions, autosave, external changes, reconnect) and a
+  two-browser test (live typing, cursors, presence, undo, notebook edits and shared outputs);
 - frontend type-checking and the production build.
 
 The py-node-hub integration must be checked against a running hub.
 
 Known limits:
 - There is no graphical debugger. Use `%debug` / `breakpoint()` in a notebook (input works) or `pdb` in the terminal.
-- There is no real-time co-editing. Notebooks and files use save-conflict detection: saving over someone
-  else's newer change asks before overwriting.
+- In a shared notebook each person runs cells on their own kernel (own variables); the outputs are shared.
+- Files over 4 MB and binary files are not edited live; they fall back to the Save button with conflict detection.
 - ipywidgets are not rendered (their text fallback is shown).
 - Without `node-pty`, the terminal uses `script(1)` on Linux, which provides a PTY, or plain pipes on
   Windows. Install `node-pty` (it needs build tools) for full terminal behaviour.

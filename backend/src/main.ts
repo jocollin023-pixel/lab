@@ -12,12 +12,13 @@ import { config, ensureDirs } from './config';
 import { mountJupyterProxy } from './workspaces/jupyter.proxy';
 
 /**
- * socket.io by default destroys every WebSocket upgrade it does not own after 1s.
- * Jupyter kernel sockets share this HTTP server, so that must be off.
+ * One socket.io server serves every gateway (realtime, terminal, collab), so its options are set here:
+ * - destroyUpgrade off: socket.io would otherwise kill the Jupyter kernel WebSockets sharing this HTTP server
+ * - 16 MB messages: the initial state of a large notebook (images in outputs) is sent in one message
  */
 class PyLabIoAdapter extends IoAdapter {
   createIOServer(port: number, options?: ServerOptions) {
-    return super.createIOServer(port, { ...options, destroyUpgrade: false } as ServerOptions);
+    return super.createIOServer(port, { ...options, destroyUpgrade: false, maxHttpBufferSize: 16 * 1024 * 1024 } as ServerOptions);
   }
 }
 
