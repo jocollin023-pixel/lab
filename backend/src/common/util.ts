@@ -9,6 +9,13 @@ export function randomToken(bytes = 24) {
 }
 
 // the 'pylab-secret:' salt predates the rename to LabX; changing it would make stored tokens unreadable
+/** Page number and size from query parameters: page ≥ 1, 1 ≤ size ≤ max */
+export function pageParams(page: any, size: any, def = 20, max = 100) {
+  const take = Math.min(max, Math.max(1, Math.floor(Number(size)) || def));
+  const p = Math.max(1, Math.floor(Number(page)) || 1);
+  return { page: p, take, skip: (p - 1) * take };
+}
+
 const key = () => crypto.createHash('sha256').update('pylab-secret:' + config.jwtSecret).digest();
 
 /** Encrypt small secrets (e.g. registry API keys) at rest with AES-256-GCM */

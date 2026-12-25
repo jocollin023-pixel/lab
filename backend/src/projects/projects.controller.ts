@@ -5,7 +5,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Repository } from 'typeorm';
 import { AuthUser, CurrentUser, Public } from '../common/auth';
-import { randomToken } from '../common/util';
+import { pageParams, randomToken } from '../common/util';
 import { NotificationsService } from '../core/core.services';
 import { NotebookComment, Project, ProjectInvitation, ProjectMember, ProjectRole, ProjectStar, User } from '../entities';
 import { publicUser } from '../users/users.controller';
@@ -126,10 +126,15 @@ export class ProjectsController {
   }
 
   @Public() @Get(':id/activity')
-  async activity(@CurrentUser() cu: AuthUser | undefined, @Param('id') id: string) {
+  async activity(@CurrentUser() cu: AuthUser | undefined, @Param('id') id: string, @Query('page') page?: string, @Query('pageSize') pageSize?: string) {
     await this.svc.require(cu, id, 'viewer');
-    const rows = await this.svc.listActivity(id);
-    return rows.map((r) => ({ ...r, user: r.user ? publicUser(r.user) : null }));
+    const p = pageParams(page, pageSize, 20);
+    const [[rows, total], contributors] = await Promise.all([this.svc.listActivity(id, p.skip, p.take), this.svc.activityContributors(id)]);
+    return {
+      items: rows.map((r) => ({ ...r, user: r.user ? publicUser(r.user) : null })),
+      total, page: p.page, pageSize: p.take,
+      contributors: contributors.map(publicUser),
+    };
   }
 
   /* ------------------------------------------------------------- members */

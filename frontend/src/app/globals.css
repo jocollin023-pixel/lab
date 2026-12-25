@@ -490,6 +490,7 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 .seg button:last-child { border-right: 0; }
 .seg button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .pager { display: flex; gap: 6px; justify-content: center; align-items: center; padding: 14px; }
+.card > .pager { border-top: 1px solid var(--border); padding: 10px; }
 
 /* ---------- live collaboration ---------- */
 .live { display: inline-flex; align-items: center; gap: 8px; }

@@ -3,15 +3,17 @@ import { Activity, Bell, Cpu, FolderGit2, HardDrive, MessagesSquare, Plus, Rocke
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { NewProjectModal } from '@/components/NewProjectModal';
-import { Empty, LoadingPage, Meter, StatusBadge } from '@/components/ui';
+import { Empty, LoadingPage, Meter, Pager, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
 import { ago, bytes } from '@/lib/format';
+import { usePaged } from '@/lib/paged';
 
 export default function Dashboard() {
   const { t, user, lang } = useApp();
   const [d, setD] = useState<any>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const activity = usePaged(user ? '/dashboard/activity' : null);
 
   useEffect(() => {
     if (user) api.get('/dashboard').then(setD).catch(() => setD({}));
@@ -144,7 +146,7 @@ export default function Dashboard() {
         <div className="card" style={{ gridColumn: 'span 2' }}>
           <div className="card-head"><h3><Activity size={14} /> {t('Activity in your projects')}</h3></div>
           <div className="card-body">
-            {d.activity?.length ? d.activity.map((a: any) => (
+            {activity.data?.items.length ? activity.data.items.map((a: any) => (
               <div key={a.id} className="timeline-item">
                 <div className="icon"><Activity size={13} /></div>
                 <div className="grow">
@@ -153,8 +155,9 @@ export default function Dashboard() {
                   <div className="muted small">{ago(a.createdAt, lang)}</div>
                 </div>
               </div>
-            )) : <div className="muted small">{t('No activity yet.')}</div>}
+            )) : activity.data ? <div className="muted small">{t('No activity yet.')}</div> : <div className="center"><span className="spinner" /></div>}
           </div>
+          {activity.data && <Pager page={activity.page} total={activity.data.total} pageSize={activity.data.pageSize} onPage={activity.setPage} />}
         </div>
 
         <div className="card">

@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { InjectRepository } from '@nestjs/typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AuthUser } from '../common/auth';
 import { EventBus } from '../common/events';
 import { dirSizeBytes } from '../common/util';
@@ -81,8 +81,21 @@ export class ProjectsService {
     this.projects.update(projectId, { updatedAt: new Date() }).catch(() => undefined);
   }
 
-  async listActivity(projectId: string, limit = 100) {
-    return this.activity.find({ where: { projectId }, relations: ['user'], order: { createdAt: 'DESC' }, take: limit });
+  /** One page of a project's activity, newest first */
+  async listActivity(projectId: string, skip: number, take: number) {
+    return this.activity.findAndCount({ where: { projectId }, relations: ['user'], order: { createdAt: 'DESC' }, skip, take });
+  }
+
+  /** Everyone who has activity in the project, most recently active first */
+  async activityContributors(projectId: string, limit = 50): Promise<User[]> {
+    const rows: { userId: string }[] = await this.activity.createQueryBuilder('a')
+      .select('a.userId', 'userId').addSelect('MAX(a.createdAt)', 'last')
+      .where('a.projectId = :projectId AND a.userId IS NOT NULL', { projectId })
+      .groupBy('a.userId').orderBy('last', 'DESC').limit(limit).getRawMany();
+    if (!rows.length) return [];
+    const users = await this.users.find({ where: { id: In(rows.map((r) => r.userId)) } });
+    const byId = new Map(users.map((u) => [u.id, u]));
+    return rows.map((r) => byId.get(r.userId)).filter((u): u is User => !!u);
   }
 
   async author(user: AuthUser) {

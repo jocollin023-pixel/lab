@@ -17,6 +17,7 @@ import { ProjectsService } from '../projects/projects.service';
 import { RegistryService } from '../registry/registry.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { publicUser } from '../users/users.controller';
+import { pageParams } from '../common/util';
 
 @Controller('admin')
 @Roles('admin')
@@ -257,28 +258,39 @@ export class DashboardController {
   async get(@CurrentUser() cu: AuthUser) {
     const memberships = await this.projects.members.find({ where: { userId: cu.id } });
     const ids = memberships.map((m) => m.projectId);
-    const [recentProjects, jobs, unread, invitations, activity, posts, quota, storage, workspaces] = await Promise.all([
+    const [recentProjects, jobs, unread, invitations, posts, quota, storage, workspaces] = await Promise.all([
       ids.length ? this.projectsRepo.find({ where: { id: In(ids), archived: false }, order: { updatedAt: 'DESC' }, take: 6 }) : [],
       this.jobs.find({ where: { userId: cu.id }, relations: ['project'], order: { createdAt: 'DESC' }, take: 8 }),
       this.notifications.find({ where: { userId: cu.id, read: false }, order: { createdAt: 'DESC' }, take: 8 }),
       this.invitations.count({ where: { invitedUserId: cu.id, status: 'pending' } }),
-      ids.length ? this.activity.find({ where: { projectId: In(ids) }, relations: ['user'], order: { createdAt: 'DESC' }, take: 12 }) : [],
       this.posts.find({ where: { deleted: false }, relations: ['author'], order: { lastActivityAt: 'DESC' }, take: 6 }),
       this.settings.quotaFor(cu.id),
       this.projects.userStorageBytes(cu.id),
       this.ws.listForUser(cu.id),
     ]);
-    const names = new Map((ids.length ? await this.projectsRepo.find({ where: { id: In(ids) }, select: ['id', 'name'] }) : []).map((p) => [p.id, p.name]));
     return {
       recentProjects, workspaces, invitations,
       jobs: jobs.map((j) => ({ ...j, project: { id: j.project.id, name: j.project.name } })),
       notifications: unread,
-      activity: activity.map((a) => ({ ...a, user: a.user ? publicUser(a.user) : null, projectName: names.get(a.projectId) })),
       forum: posts.map((p) => ({ id: p.id, title: p.title, replyCount: p.replyCount, score: p.score, author: publicUser(p.author), lastActivityAt: p.lastActivityAt })),
       usage: {
         storageBytes: storage, quota,
         activeJobs: jobs.filter((j) => ['queued', 'running'].includes(j.status)).length,
       },
+    };
+  }
+
+  /** Activity in the user's projects, one page at a time, newest first */
+  @Get('activity')
+  async activityPage(@CurrentUser() cu: AuthUser, @Query('page') page?: string, @Query('pageSize') pageSize?: string) {
+    const p = pageParams(page, pageSize, 10, 50);
+    const ids = (await this.projects.members.find({ where: { userId: cu.id } })).map((m) => m.projectId);
+    if (!ids.length) return { items: [], total: 0, page: p.page, pageSize: p.take };
+    const [rows, total] = await this.activity.findAndCount({ where: { projectId: In(ids) }, relations: ['user'], order: { createdAt: 'DESC' }, skip: p.skip, take: p.take });
+    const names = new Map((await this.projectsRepo.find({ where: { id: In([...new Set(rows.map((r) => r.projectId))]) }, select: ['id', 'name'] })).map((x) => [x.id, x.name]));
+    return {
+      items: rows.map((a) => ({ ...a, user: a.user ? publicUser(a.user) : null, projectName: names.get(a.projectId) })),
+      total, page: p.page, pageSize: p.take,
     };
   }
 }
