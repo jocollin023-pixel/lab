@@ -11,7 +11,8 @@ import * as Y from 'yjs';
  */
 
 let sock: Socket | null = null;
-function collabSocket(): Socket {
+/** The shared /collab connection (live documents and project chat) */
+export function collabSocket(): Socket {
   if (!sock) {
     const origin = process.env.NEXT_PUBLIC_WS_URL || window.location.origin;
     sock = io(origin + '/collab', { withCredentials: true, transports: ['websocket', 'polling'] });

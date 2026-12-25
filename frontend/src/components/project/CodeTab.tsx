@@ -28,7 +28,7 @@ interface OpenFile {
 
 const IMG = /\.(png|jpe?g|gif|svg|webp)$/i;
 
-export function CodeTab({ project, initialFile }: { project: any; initialFile?: string | null }) {
+export function CodeTab({ project, initialFile, onActiveFile }: { project: any; initialFile?: string | null; onActiveFile?: (path: string | null) => void }) {
   const { t, lang, user } = useApp();
   const act = useAction();
   const pid = project.id;
@@ -36,6 +36,8 @@ export function CodeTab({ project, initialFile }: { project: any; initialFile?: 
   const canRun = project.canExecute && !project.archived;
   const [files, setFiles] = useState<OpenFile[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  // the page shows it as context in the project chat
+  useEffect(() => { onActiveFile?.(active); }, [active, onActiveFile]);
   const [treeKey, setTreeKey] = useState(0);
   const [prompt, setPrompt] = useState<null | { title: string; label: string; initial?: string; submit: (v: string) => void }>(null);
   const [history, setHistory] = useState<string | null>(null);

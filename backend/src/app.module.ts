@@ -1,4 +1,5 @@
 import { CollabGateway } from './collab/collab.gateway';
+import { ChatController, ChatService } from './collab/chat';
 import { NotebookKernelsController, NotebookKernelsService } from './collab/notebook-kernels';
 import { AdminGradesController, MyResourcesController } from './resources/resources.controller';
 import { ResourcesService } from './resources/resources.service';
@@ -51,12 +52,12 @@ const db = config.db.url
   controllers: [
     HealthController, AuthController, UsersController, ProjectsController, InvitationsController, FilesController,
     GitController, GitImportController, WorkspacesController, ExecutionController, JobsController, RegistryController,
-    ForumController, AdminController, DashboardController, NotebookKernelsController, MyResourcesController, AdminGradesController,
+    ForumController, AdminController, DashboardController, NotebookKernelsController, ChatController, MyResourcesController, AdminGradesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
     AuthService, EventBus, SettingsService, AuditService, NotificationsService, RealtimeGateway,
-    GitService, ProjectsService, RegistryService, ComputeService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway, NotebookKernelsService, ResourcesService,
+    GitService, ProjectsService, RegistryService, ComputeService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway, NotebookKernelsService, ResourcesService, ChatService,
   ],
 })
 export class AppModule {}

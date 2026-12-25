@@ -8,20 +8,17 @@ import * as Y from 'yjs';
 import { AuthService, AuthUser } from '../common/auth';
 import { safeJoin } from '../common/util';
 import { ProjectsService, RANK } from '../projects/projects.service';
+import { ChatService } from './chat';
+import { userColor } from './colors';
 import { applyExternal, docContent, DocKind, kindOf, loadContent } from './ydoc';
+
+export { userColor };
+const chatRoom = (projectId: string) => 'chat:' + projectId;
 
 const MAX_BYTES = 4 * 1024 * 1024;
 const SAVE_DELAY_MS = 800;
 const UNLOAD_DELAY_MS = 30_000;
 const WATCH_INTERVAL_MS = 1500;
-
-/** Cursor / avatar colours; chosen from the user id so they are stable across sessions */
-const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5'];
-export function userColor(id: string) {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return COLORS[h % COLORS.length];
-}
 
 interface Entry {
   key: string;
@@ -66,7 +63,10 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
   private docs = new Map<string, Entry>();
   private watcher: NodeJS.Timeout;
 
-  constructor(private auth: AuthService, private projects: ProjectsService) {
+  /** chat presence: project → user → open sockets */
+  private online = new Map<string, Map<string, { count: number; username: string; color: string }>>();
+
+  constructor(private auth: AuthService, private projects: ProjectsService, private chat: ChatService) {
     this.watcher = setInterval(() => this.watch(), WATCH_INTERVAL_MS);
   }
 
@@ -86,10 +86,76 @@ export class CollabGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     client.on('update', (msg) => this.onUpdate(client, msg));
     client.on('awareness', (msg) => this.onAwareness(client, msg));
     client.on('flush', (msg, ack) => { const e = this.docs.get(String(msg?.key || '')); if (e && client.data.docs.has(e.key)) this.persist(e); ack?.({ ok: true }); });
+
+    // project chat
+    client.data.chats = new Set<string>();
+    const safe = (fn: (msg: any) => Promise<any>) => (msg: any, ack?: (r: any) => void) => fn(msg).then((r) => ack?.(r)).catch((e) => ack?.({ error: String(e?.message || e) }));
+    client.on('chat:join', safe((msg) => this.chatJoin(client, String(msg?.projectId || ''))));
+    client.on('chat:leave', (msg) => this.chatLeave(client, String(msg?.projectId || '')));
+    client.on('chat:send', safe(async (msg) => {
+      const projectId = String(msg?.projectId || '');
+      if (!client.data.chats.has(projectId)) throw new Error('Join the chat first');
+      const message = await this.chat.send(client.data.user, projectId, msg?.body, msg?.file);
+      this.ns.to(chatRoom(projectId)).emit('chat:message', { projectId, message });
+      return { message };
+    }));
+    client.on('chat:delete', safe(async (msg) => {
+      const projectId = String(msg?.projectId || '');
+      if (!client.data.chats.has(projectId)) throw new Error('Join the chat first');
+      const message = await this.chat.remove(client.data.user, projectId, String(msg?.id || ''));
+      this.ns.to(chatRoom(projectId)).emit('chat:deleted', { projectId, id: message.id });
+      return { ok: true };
+    }));
+    client.on('chat:typing', (msg) => {
+      const projectId = String(msg?.projectId || '');
+      if (!client.data.chats.has(projectId)) return;
+      const u: AuthUser = client.data.user;
+      client.to(chatRoom(projectId)).emit('chat:typing', { projectId, user: { id: u.id, username: u.username, color: userColor(u.id) } });
+    });
   }
 
   handleDisconnect(client: Socket) {
     for (const key of [...(client.data.docs?.keys() || [])]) this.leave(client, key);
+    for (const projectId of [...(client.data.chats || [])]) this.chatLeave(client, projectId);
+  }
+
+  /* ---------------- chat ---------------- */
+
+  private async chatJoin(client: Socket, projectId: string) {
+    const user: AuthUser = client.data.user;
+    await this.chat.requireChat(user, projectId);
+    if (!client.data.chats.has(projectId)) {
+      client.data.chats.add(projectId);
+      client.join(chatRoom(projectId));
+      const users = this.online.get(projectId) || new Map();
+      const cur = users.get(user.id);
+      users.set(user.id, { count: (cur?.count || 0) + 1, username: user.username, color: userColor(user.id) });
+      this.online.set(projectId, users);
+      this.chatPresence(projectId);
+    }
+    return { messages: await this.chat.history(projectId), online: this.onlineList(projectId), you: { id: user.id, username: user.username, color: userColor(user.id) } };
+  }
+
+  private chatLeave(client: Socket, projectId: string) {
+    if (!client.data.chats?.has(projectId)) return;
+    client.data.chats.delete(projectId);
+    client.leave(chatRoom(projectId));
+    const users = this.online.get(projectId);
+    const u: AuthUser = client.data.user;
+    const cur = users?.get(u.id);
+    if (users && cur) {
+      if (cur.count <= 1) users.delete(u.id); else cur.count--;
+      if (!users.size) this.online.delete(projectId);
+    }
+    this.chatPresence(projectId);
+  }
+
+  private onlineList(projectId: string) {
+    return [...(this.online.get(projectId)?.entries() || [])].map(([id, u]) => ({ id, username: u.username, color: u.color }));
+  }
+
+  private chatPresence(projectId: string) {
+    this.ns?.to(chatRoom(projectId)).emit('chat:presence', { projectId, online: this.onlineList(projectId) });
   }
 
   /** Tell everyone with a document open about something (e.g. the notebook's shared kernel changed) */

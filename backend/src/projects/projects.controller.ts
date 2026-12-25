@@ -68,6 +68,8 @@ export class ProjectsController {
     const starred = cu ? !!(await this.stars.findOne({ where: { projectId: id, userId: cu.id } })) : false;
     return {
       ...a.project, owner: publicUser(a.project.owner), myRole: a.role, canExecute: a.canExecute, starred,
+      // members and platform admins take part in the project chat
+      canChat: !!cu && (!!a.member || cu.role === 'admin'),
       forkedFrom: forkedFrom && (forkedFrom.visibility === 'public' || cu) ? forkedFrom : null,
     };
   }

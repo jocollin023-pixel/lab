@@ -1,11 +1,12 @@
 'use client';
 import {
-  Activity, Boxes, Code2, Cpu, GitBranch, GitFork, GitPullRequest, Globe, Lock, MessagesSquare, NotebookPen, Settings, Star, TerminalSquare, Users,
+  Activity, Boxes, Code2, Cpu, GitBranch, GitFork, GitPullRequest, Globe, Lock, MessageCircle, MessagesSquare, NotebookPen, Settings, Star, TerminalSquare, Users,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { ActivityTab } from '@/components/project/ActivityTab';
+import { ChatPanel } from '@/components/project/ChatPanel';
 import { CodeTab } from '@/components/project/CodeTab';
 import { EnvTab } from '@/components/project/EnvTab';
 import { GitTab } from '@/components/project/GitTab';
@@ -18,6 +19,7 @@ import { TerminalView } from '@/components/Terminal';
 import { Empty, LoadingPage, PromptModal, Tabs, UserLink } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
+import { useProjectChat } from '@/lib/chat';
 
 type Tab = 'code' | 'notebooks' | 'terminal' | 'git' | 'pulls' | 'jobs' | 'environment' | 'activity' | 'members' | 'settings';
 
@@ -33,8 +35,11 @@ function ProjectPage() {
   const [openFile, setOpenFile] = useState<string | null>(search?.get('file') || null);
   const [forking, setForking] = useState(false);
   const [codeKey, setCodeKey] = useState(0);
+  const [chatOpen, setChatOpen] = useState(search?.get('chat') === '1');
+  const [activeFile, setActiveFile] = useState<string | null>(null);
 
   const load = useCallback(() => api.get(`/projects/${id}`).then(setProject).catch((e) => setError(e.message)), [id]);
+  const chat = useProjectChat(project?.canChat ? project.id : null);
   useEffect(() => { load(); }, [load]);
 
   const setTab = (tb: Tab) => {
@@ -80,6 +85,13 @@ function ProjectPage() {
         </div>
         <div className="actions">
           <span className="badge">{t(role || 'viewer')}</span>
+          {chat && (
+            <button className={`btn sm chat-toggle ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen((o) => !o)} title={t('Project chat')}>
+              <MessageCircle size={14} /> {t('Chat')}
+              {chat.online.length > 1 && <span className="chat-online-count" title={chat.online.map((u) => u.username).join(', ')}>{chat.online.length}</span>}
+              {chat.unread > 0 && !chatOpen && <span className="chat-unread">{chat.unread > 99 ? '99+' : chat.unread}</span>}
+            </button>
+          )}
           {project.visibility === 'public' && <Link className="btn sm" href={`/forum/new?projectId=${project.id}`}><MessagesSquare size={14} /> {t('Discuss')}</Link>}
           {user && (
             <button className="btn sm" onClick={async () => { const r = await act(() => api.post(`/projects/${id}/star`)); if (r) setProject({ ...project, starred: r.starred, starCount: project.starCount + (r.starred ? 1 : -1) }); }}>
@@ -94,7 +106,16 @@ function ProjectPage() {
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
 
-      {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} />}
+      {tab === 'code' && <CodeTab key={codeKey} project={project} initialFile={openFile} onActiveFile={setActiveFile} />}
+      {chat && chatOpen && (
+        <ChatPanel
+          chat={chat}
+          onClose={() => setChatOpen(false)}
+          currentFile={tab === 'code' ? activeFile : null}
+          onOpenFile={(p) => { setOpenFile(p); setTab('code'); }}
+          canModerate={isAdmin}
+        />
+      )}
       {tab === 'notebooks' && <NotebooksTab project={project} onOpenFile={(p) => { setOpenFile(p); setCodeKey((k) => k + 1); setTab('code'); }} />}
       {tab === 'terminal' && <TerminalView projectId={project.id} />}
       {tab === 'git' && <GitTab project={project} onChanged={() => setCodeKey((k) => k + 1)} />}
