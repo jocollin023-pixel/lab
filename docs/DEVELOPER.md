@@ -175,7 +175,8 @@ gets a clean filter for `*.ipynb` through `GIT_CONFIG_*` environment variables
 ([git/nbstrip.ts](../backend/src/git/nbstrip.ts)). The filter is
 [assets/nbstrip.py](../backend/assets/nbstrip.py): it clears outputs, execution counts and per-run cell
 metadata as git stages a notebook. The file on disk keeps its outputs. Nothing is written into the project,
-and a project can opt out per file with `-filter` in its `.gitattributes`.
+and it can be turned off per project (the `stripNotebookOutputs` column, in Settings → Git, on by default)
+or per file with `-filter` in the project's `.gitattributes`. Details: [NOTEBOOK-GIT.md](NOTEBOOK-GIT.md).
 
 Git marks a notebook as modified when only its size changed, without consulting the filter. So
 `GitService.status()` re-adds notebooks whose filtered content equals the index. This stages nothing, so

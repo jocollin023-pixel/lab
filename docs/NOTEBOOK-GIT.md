@@ -1,9 +1,10 @@
 # How "notebook outputs are never committed" is implemented
 
 Goal: when a Jupyter notebook (`.ipynb`) is committed, git stores it **without outputs and execution counts**,
-while the file in the project keeps them, so users do not lose their results.
+while the file in the project keeps them, so users do not lose their results. It is on by default, and each
+project can turn it off in **Settings → Git → Commit notebooks without outputs** (section 6).
 
-The whole feature is about 60 lines in five places:
+The whole feature is about 80 lines in these places:
 
 | File | Role |
 |---|---|
@@ -13,6 +14,8 @@ The whole feature is about 60 lines in five places:
 | [backend/src/git/git.service.ts](../backend/src/git/git.service.ts) | Passes that environment to every git call; fixes `status()` for output-only changes |
 | [backend/src/execution/terminal.gateway.ts](../backend/src/execution/terminal.gateway.ts) | Passes the same environment to the project terminal |
 | [backend/src/compute/sandbox.ts](../backend/src/compute/sandbox.ts) | Makes the two asset files readable inside the Linux sandbox |
+| [backend/src/entities/index.ts](../backend/src/entities/index.ts), [projects.controller.ts](../backend/src/projects/projects.controller.ts), [projects.service.ts](../backend/src/projects/projects.service.ts) | The per-project `stripNotebookOutputs` setting: column, update endpoint, copied on fork |
+| [frontend/src/components/project/SettingsTab.tsx](../frontend/src/components/project/SettingsTab.tsx) | The checkbox in project Settings |
 
 ---
 
@@ -125,7 +128,8 @@ export const NBSTRIP_FILES = [NBSTRIP_SCRIPT, NBSTRIP_ATTRIBUTES];
 
 const shq = (s: string) => `'${s.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`;
 
-export function nbstripGitEnv(): Record<string, string> {
+export function nbstripGitEnv(enabled = true): Record<string, string> {
+  if (!enabled) return {};          // the project turned stripping off (section 6)
   const pairs: [string, string][] = [
     ['core.attributesFile', NBSTRIP_ATTRIBUTES.replace(/\\/g, '/')],
     ['filter.pylab-nbstrip.clean', `${shq(config.compute.python)} ${shq(NBSTRIP_SCRIPT)}`],
@@ -171,24 +175,26 @@ The three entries:
 ### Platform git operations: `GitService.run()`
 
 Every git command of the Git page (status, diff, commit, merge, pull requests…) goes through one function,
-so one line covers them all:
+so one line covers them all. `strip` is the project's setting (section 6):
 
 ```ts
+const strip = await this.stripsOutputs(cwd);
 const child = execFile(argv[0], argv.slice(1), {
   cwd, maxBuffer: 64 * 1024 * 1024, timeout: 120_000,
-  env: userEnv({ ...nbstripGitEnv(), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }),
+  env: userEnv({ ...nbstripGitEnv(strip), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }),
 }, …);
 ```
 
 ### The project terminal: `terminal.gateway.ts`
 
-The terminal's shell gets the same variables. Every `git` the user types inherits them:
+The terminal's shell gets the same variables. Every `git` the user types inherits them. The setting is read
+when the terminal opens, so an open terminal keeps the old behaviour until it is reopened:
 
 ```ts
 const env = userEnv({
   ...(await this.compute.env(user, a.project, projectDir)),
   ...gpuEnv([]),
-  ...nbstripGitEnv(),
+  ...nbstripGitEnv(a.project.stripNotebookOutputs !== false),
   TERM: 'xterm-256color', …
 });
 ```
@@ -242,7 +248,59 @@ This is safe because `git add` only runs after git confirmed the content is iden
 
 ---
 
-## 6. What happens, step by step
+## 6. The per-project setting
+
+Stripping is on by default. A project admin can turn it off in **Settings → Git → Commit notebooks without
+outputs**, for example for a project whose notebooks are reports that should keep their results in git.
+
+**Storage.** A boolean column on the project
+([backend/src/entities/index.ts](../backend/src/entities/index.ts)):
+
+```ts
+/** Git stores notebooks without outputs (git/nbstrip.ts) */
+@Column({ default: true }) stripNotebookOutputs: boolean;
+```
+
+`DB_SYNC=true` adds the column on the next start, and the `default: true` fills it in for existing projects,
+so they keep stripping outputs after an upgrade.
+
+**Changing it.** The existing `PUT /api/projects/:id` endpoint (project admins only) accepts it:
+
+```ts
+if (body.stripNotebookOutputs !== undefined) patch.stripNotebookOutputs = !!body.stripNotebookOutputs;
+```
+
+A fork copies the source project's value (`ProjectsService.fork()`).
+
+**Reading it in git.** `GitService.run()` only gets a directory, not a project. Every project lives in
+`DATA_DIR/projects/<project id>`, so the service turns the directory back into the id and reads the setting:
+
+```ts
+constructor(@Optional() @InjectRepository(Project) private projects?: Repository<Project>) {}
+
+async stripsOutputs(cwd: string): Promise<boolean> {
+  const id = path.relative(config.projectsDir, path.resolve(cwd));
+  if (!this.projects || !/^[0-9a-f-]{36}$/i.test(id)) return true;
+  const p = await this.projects.findOne({ where: { id }, select: ['id', 'stripNotebookOutputs'] });
+  return p?.stripNotebookOutputs !== false;
+}
+```
+
+Anything that is not a known project (a directory outside `projects/`, a project still being created, or a
+`GitService` built without the database, as in the tests) gets the safe default: stripping on. The lookup is
+one primary-key query per git command, so it is not cached, and a change applies to the very next git
+command. With stripping off, `status()` also skips its output-only re-add step.
+
+**The checkbox** ([SettingsTab.tsx](../frontend/src/components/project/SettingsTab.tsx)) is part of the
+General form and is saved with **Save changes**.
+
+**What changes when it is switched:**
+
+- *Turned off:* notebooks whose committed version has no outputs but whose file does now show as modified,
+  and the next commit stores the outputs.
+- *Turned back on:* the next commit of each notebook removes the outputs again.
+
+## 7. What happens, step by step
 
 **User runs cells, then commits from the Git page:**
 
@@ -261,7 +319,7 @@ This is safe because `git add` only runs after git confirmed the content is iden
 
 ---
 
-## 7. Testing it
+## 8. Testing it
 
 The test drives the real `GitService` from the built backend against a temporary repository:
 
@@ -305,7 +363,7 @@ python backend/assets/nbstrip.py < analysis.ipynb
 
 ---
 
-## 8. Limits and possible extensions
+## 9. Limits and possible extensions
 
 - **Untracked notebooks** in the Git page preview: `diffWorking()` shows new files with
   `git diff --no-index`, which does not apply filters, so a never-committed notebook's preview still shows
@@ -313,7 +371,5 @@ python backend/assets/nbstrip.py < analysis.ipynb
 - **Old commits** made before this feature keep their outputs. The next commit of such a notebook strips them.
 - **Other tools:** a git that does not get our environment (for example, someone working directly on the
   server) does not strip outputs.
-- **Making it optional per project:** have `nbstripGitEnv()` return `{}` when a project setting is off,
-  and pass the project into it from `GitService.run()` and the terminal gateway.
 - **Keeping small outputs:** change `strip()` in `nbstrip.py`, for example to keep `text/plain` results under a
   size limit. Everything else stays the same.

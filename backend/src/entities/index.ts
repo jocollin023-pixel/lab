@@ -83,6 +83,8 @@ export class Project {
   @Column({ type: 'uuid', nullable: true }) forkedFromId: string | null;
   @Column({ default: true }) gitEnabled: boolean;
   @Column({ length: 64, default: 'main' }) defaultBranch: string;
+  /** Git stores notebooks without outputs (git/nbstrip.ts) */
+  @Column({ default: true }) stripNotebookOutputs: boolean;
   /** Requested resources for workspaces / jobs: { cpu, memoryMb, gpus } */
   @Column({ type: 'jsonb', default: {} }) resources: { cpu?: number; memoryMb?: number; gpus?: number };
   @Column({ type: 'text', array: true, default: '{}' }) tags: string[];

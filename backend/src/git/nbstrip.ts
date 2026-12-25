@@ -8,7 +8,8 @@ import { config } from '../config';
  * notebook whose only change is its outputs does not show as modified.
  *
  * The filter is given through GIT_CONFIG_* environment variables (git ≥ 2.31) and a global attributes file,
- * so nothing is written into the project. A project can still opt out per file with `-filter` in .gitattributes.
+ * so nothing is written into the project. A project turns it off with its "stripNotebookOutputs" setting, or per
+ * file with `-filter` in its .gitattributes.
  */
 export const NBSTRIP_SCRIPT = path.resolve(__dirname, '..', '..', 'assets', 'nbstrip.py');
 export const NBSTRIP_ATTRIBUTES = path.resolve(__dirname, '..', '..', 'assets', 'nbstrip.gitattributes');
@@ -18,7 +19,9 @@ export const NBSTRIP_FILES = [NBSTRIP_SCRIPT, NBSTRIP_ATTRIBUTES];
 
 const shq = (s: string) => `'${s.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`;
 
-export function nbstripGitEnv(): Record<string, string> {
+/** Environment that makes git strip notebook outputs; empty when the project turned stripping off */
+export function nbstripGitEnv(enabled = true): Record<string, string> {
+  if (!enabled) return {};
   const pairs: [string, string][] = [
     ['core.attributesFile', NBSTRIP_ATTRIBUTES.replace(/\\/g, '/')],
     ['filter.pylab-nbstrip.clean', `${shq(config.compute.python)} ${shq(NBSTRIP_SCRIPT)}`],

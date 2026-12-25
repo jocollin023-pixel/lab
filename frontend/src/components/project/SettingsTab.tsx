@@ -11,6 +11,7 @@ export function SettingsTab({ project, onSaved }: { project: any; onSaved: () =>
   const isOwner = project.myRole === 'owner';
   const [f, setF] = useState({
     name: project.name, description: project.description, visibility: project.visibility, tags: (project.tags || []).join(', '),
+    stripNotebookOutputs: project.stripNotebookOutputs !== false,
     cpu: project.resources?.cpu || '', memoryMb: project.resources?.memoryMb || '', gpus: project.resources?.gpus || '',
   });
   const [transfer, setTransfer] = useState('');
@@ -19,6 +20,7 @@ export function SettingsTab({ project, onSaved }: { project: any; onSaved: () =>
     if (f.visibility === 'public' && project.visibility !== 'public' && !confirm(t('Make this project public? Everyone on the platform will be able to view and fork its files.'))) return;
     const ok = await act(() => api.put(`/projects/${project.id}`, {
       name: f.name, description: f.description, visibility: f.visibility, tags: f.tags.split(',').map((s: string) => s.trim()).filter(Boolean),
+      stripNotebookOutputs: f.stripNotebookOutputs,
       resources: { cpu: Number(f.cpu) || undefined, memoryMb: Number(f.memoryMb) || undefined, gpus: Number(f.gpus) || undefined },
     }), t('Settings saved'));
     if (ok) onSaved();
@@ -40,6 +42,14 @@ export function SettingsTab({ project, onSaved }: { project: any; onSaved: () =>
             </select>
             {!isOwner && <div className="hint">{t('Only the owner can change visibility.')}</div>}
           </div>
+          <h4 className="mt">{t('Git')}</h4>
+          <label className="check-row">
+            <input type="checkbox" checked={f.stripNotebookOutputs} onChange={(e) => setF({ ...f, stripNotebookOutputs: e.target.checked })} />
+            <span>
+              <b>{t('Commit notebooks without outputs')}</b>
+              <span className="hint">{t('Outputs and execution counts are left out of commits; the notebooks in the project keep them. Applies to the Git page and to terminals opened after saving.')}</span>
+            </span>
+          </label>
           <h4 className="mt">{t('Default resources')}</h4>
           <p className="muted small">{t('Requested for workspaces and jobs of this project (capped by each user’s quota).')}</p>
           <div className="grid c3">

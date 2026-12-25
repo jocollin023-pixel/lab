@@ -64,7 +64,7 @@ export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect
       const env = userEnv({
         ...(await this.compute.env(user, a.project, projectDir)),
         ...gpuEnv([]),
-        ...nbstripGitEnv(),
+        ...nbstripGitEnv(a.project.stripNotebookOutputs !== false),
         TERM: 'xterm-256color', COLORTERM: 'truecolor', PS1: `\\[\\e[32m\\]${user.username}@pylab\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]$ `,
       });
       const term = this.spawnTerm(projectDir, env, cols, rows, { userId: user.id, username: user.username, projectDir, ...res, env: {} },

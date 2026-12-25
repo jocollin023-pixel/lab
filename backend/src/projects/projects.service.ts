@@ -161,6 +161,7 @@ export class ProjectsService {
       this.projects.create({
         name: (name || src.project.name).slice(0, 128), description: src.project.description, ownerId: user.id,
         visibility: 'private', forkedFromId: src.project.id, tags: src.project.tags, defaultBranch: src.project.defaultBranch,
+        stripNotebookOutputs: src.project.stripNotebookOutputs,
       }),
     );
     await this.members.save(this.members.create({ projectId: project.id, userId: user.id, role: 'owner' }));

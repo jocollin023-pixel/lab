@@ -111,6 +111,8 @@ export const ru: Record<string, string> = {
   'Decline': 'Отклонить',
   'Default': 'По умолчанию',
   'Default resources': 'Ресурсы по умолчанию',
+  'Commit notebooks without outputs': 'Коммитить блокноты без вывода',
+  'Outputs and execution counts are left out of commits; the notebooks in the project keep them. Applies to the Git page and to terminals opened after saving.': 'Вывод ячеек и номера выполнения не попадают в коммиты; в блокнотах проекта они сохраняются. Действует на странице Git и в терминалах, открытых после сохранения.',
   'Default user quota': 'Квота пользователя по умолчанию',
   'Defaults to the repository name': 'По умолчанию — имя репозитория',
   'Delete': 'Удалить',

@@ -1,6 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as path from 'path';
+import { Repository } from 'typeorm';
+import { config } from '../config';
+import { Project } from '../entities';
 import { sandboxArgv, userEnv } from '../compute/sandbox';
 import { nbstripGitEnv } from './nbstrip';
 
@@ -28,12 +33,23 @@ export function assertRef(ref: string) {
  */
 @Injectable()
 export class GitService {
+  constructor(@Optional() @InjectRepository(Project) private projects?: Repository<Project>) {}
+
+  /** Whether git strips notebook outputs in this directory: the project's setting, on for anything else */
+  async stripsOutputs(cwd: string): Promise<boolean> {
+    const id = path.relative(config.projectsDir, path.resolve(cwd));
+    if (!this.projects || !/^[0-9a-f-]{36}$/i.test(id)) return true;
+    const p = await this.projects.findOne({ where: { id }, select: ['id', 'stripNotebookOutputs'] });
+    return p?.stripNotebookOutputs !== false;
+  }
+
   /**
    * Run git in a project directory. Git runs in the user-code sandbox: a project's .git/config and hooks are
    * writable by its users (terminal, notebooks), so whatever they make git execute stays inside the project.
    * `read` lists other directories git may read (the source project of a pull request).
    */
-  run(cwd: string, args: string[], opts: { author?: { name: string; email: string }; input?: string; allowFail?: boolean; read?: string[]; write?: string[] } = {}) {
+  async run(cwd: string, args: string[], opts: { author?: { name: string; email: string }; input?: string; allowFail?: boolean; read?: string[]; write?: string[] } = {}) {
+    const strip = await this.stripsOutputs(cwd);
     const pre: string[] = ['-c', 'core.quotepath=off', '-c', 'safe.directory=*', '-c', 'init.defaultBranch=main', '-c', 'protocol.ext.allow=never'];
     if (opts.author) pre.push('-c', `user.name=${opts.author.name}`, '-c', `user.email=${opts.author.email}`);
     else pre.push('-c', 'user.name=PyLab', '-c', 'user.email=pylab@localhost');
@@ -41,7 +57,7 @@ export class GitService {
       const argv = sandboxArgv(['git', ...pre, ...args], { projectDir: cwd, ro: opts.read, rw: opts.write });
       const child = execFile(
         argv[0], argv.slice(1),
-        { cwd, maxBuffer: 64 * 1024 * 1024, env: userEnv({ ...nbstripGitEnv(), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }), timeout: 120_000 },
+        { cwd, maxBuffer: 64 * 1024 * 1024, env: userEnv({ ...nbstripGitEnv(strip), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }), timeout: 120_000 },
         (err: any, stdout, stderr) => {
           const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
           if (code !== 0 && !opts.allowFail) {
@@ -88,7 +104,8 @@ export class GitService {
     // A notebook whose only change is its outputs: git marks it modified as soon as its size changes, before the
     // output-stripping filter is consulted (git/nbstrip.ts). If the filtered content equals the index, re-adding it
     // stages nothing and only refreshes git's cached file info, so it no longer shows as modified.
-    for (const f of [...files]) {
+    const strip = await this.stripsOutputs(cwd);
+    for (const f of strip ? [...files] : []) {
       if (f.worktree !== 'M' || !f.path.toLowerCase().endsWith('.ipynb')) continue;
       const same = await this.run(cwd, ['diff', '--quiet', '--', f.path], { allowFail: true });
       if (same.code !== 0) continue;
