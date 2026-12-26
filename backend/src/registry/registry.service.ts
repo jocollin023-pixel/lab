@@ -97,6 +97,20 @@ export class RegistryService {
     return { items: scored.slice(0, limit).map((x) => ({ value: x.name })) };
   }
 
+  /** Package names in a Node.js repository that match what is typed in the packages page search (ranked like suggestPython) */
+  async suggestNode(repo: string, userId: string | undefined, q: string, limit = 10): Promise<{ items: { value: string; label?: string }[] }> {
+    q = q.trim();
+    if (!q || !/^[\w-]+$/.test(repo) || q.length > 120 || !/^(@[\w.-]+\/?)?[\w.-]*$/.test(q)) return { items: [] };
+    const r: any = await this.searchNode(repo, userId, q).catch(() => null);
+    const n = q.toLowerCase();
+    const scored = (r?.items || []).map((p: any) => {
+      const k = String(p.name).toLowerCase();
+      return { name: p.name, version: p.version, rank: k === n ? 0 : k.startsWith(n) ? 1 : k.includes(n) ? 2 : 3, len: k.length };
+    });
+    scored.sort((a: any, b: any) => a.rank - b.rank || a.len - b.len || a.name.localeCompare(b.name));
+    return { items: scored.slice(0, limit).map((x: any) => ({ value: x.name, label: x.version || undefined })) };
+  }
+
   async userToken(userId?: string | null): Promise<string | null> {
     if (!userId) return null;
     const u = await this.users.createQueryBuilder('u').addSelect('u.hubTokenEnc').where('u.id = :id', { id: userId }).getOne();

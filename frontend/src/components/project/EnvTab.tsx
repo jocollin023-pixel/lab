@@ -1,9 +1,10 @@
 'use client';
 import { Boxes, Package, RefreshCw, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
+import { PackageInput } from '@/components/PackageInput';
 import { InlineJob } from './JobsTab';
 
 export function EnvTab({ project }: { project: any }) {
@@ -125,60 +126,3 @@ export function EnvTab({ project }: { project: any }) {
  * The packages box with suggestions from the private registry for the package being typed (the last word):
  * names, then versions once a version operator follows the name ("numpy==").
  */
-function PackageInput({ value, onChange, disabled, onEnter }: { value: string; onChange: (v: string) => void; disabled?: boolean; onEnter: () => void }) {
-  const { t } = useApp();
-  const [items, setItems] = useState<{ value: string; label?: string }[]>([]);
-  const [active, setActive] = useState(-1);
-  const [open, setOpen] = useState(false);
-  const seq = useRef(0);
-  const token = value.match(/([^\s,]*)$/)?.[1] || '';
-
-  useEffect(() => {
-    const q = token;
-    const id = ++seq.current;
-    if (!q) { setItems([]); return; }
-    const timer = setTimeout(() => {
-      api.get(`/registry/suggest?q=${encodeURIComponent(q)}`)
-        .then((r: any) => { if (id === seq.current) { setItems(r.items || []); setActive(-1); } })
-        .catch(() => { if (id === seq.current) setItems([]); });
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [token]);
-
-  const pick = (v: string) => {
-    const head = value.slice(0, value.length - token.length);
-    // a bare name gets a space after it, ready for the next package; "name==" stays open for its version
-    onChange(head + v + (/[=<>~!]$/.test(v) ? '' : ' '));
-    setItems([]); setOpen(false);
-  };
-  const shown = open && items.length > 0 && !(items.length === 1 && items[0].value === token);
-
-  return (
-    <div className="suggest-wrap">
-      <input
-        className="mono" placeholder="numpy scipy==1.13.1" value={value} disabled={disabled} autoComplete="off" spellCheck={false}
-        role="combobox" aria-expanded={shown} aria-autocomplete="list" aria-controls="pkg-suggest"
-        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onKeyDown={(e) => {
-          if (shown && e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % items.length); }
-          else if (shown && e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a <= 0 ? items.length - 1 : a - 1)); }
-          else if (shown && (e.key === 'Enter' || e.key === 'Tab') && active >= 0) { e.preventDefault(); pick(items[active].value); }
-          else if (e.key === 'Escape') setOpen(false);
-          else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
-        }}
-      />
-      {shown && (
-        <div className="suggest" id="pkg-suggest" role="listbox" aria-label={t('Suggestions')}>
-          {items.map((it, i) => (
-            <div key={it.value} role="option" aria-selected={i === active} className={`suggest-item ${i === active ? 'active' : ''}`}
-              onMouseDown={(e) => { e.preventDefault(); pick(it.value); }} onMouseEnter={() => setActive(i)}>
-              <span className="mono">{it.value}</span>{it.label && <span className="badge accent">{t(it.label)}</span>}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}

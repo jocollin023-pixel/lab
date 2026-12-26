@@ -1,7 +1,9 @@
 'use client';
 import { Boxes, ExternalLink, KeyRound, Package, Upload } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { PackageInput } from '@/components/PackageInput';
 import { Empty, LoadingPage, Modal, Pager } from '@/components/ui';
 import { api, q } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
@@ -9,6 +11,7 @@ import { useAction, useApp } from '@/lib/app-context';
 export default function PackagesPage() {
   const { t } = useApp();
   const act = useAction();
+  const router = useRouter();
   const [status, setStatus] = useState<any>(null);
   const [repos, setRepos] = useState<any[]>([]);
   const [eco, setEco] = useState<'python' | 'node'>('python');
@@ -64,7 +67,11 @@ export default function PackagesPage() {
           </select>
         )}
         <form className="row grow" onSubmit={(e) => { e.preventDefault(); setPage(1); setSubmitted(query); }}>
-          <input placeholder={t('Search packages…')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <PackageInput
+            mode="search" className="grow" ecosystem={eco} repo={repo} placeholder={t('Search packages…')} value={query} onChange={setQuery}
+            onEnter={() => { setPage(1); setSubmitted(query); }}
+            onPick={(name) => router.push(`/packages/${repo}/${encodeURIComponent(name)}?ecosystem=${eco}`)}
+          />
           <button className="btn primary">{t('Search')}</button>
         </form>
       </div>

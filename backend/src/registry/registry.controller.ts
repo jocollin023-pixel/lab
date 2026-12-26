@@ -25,9 +25,13 @@ export class RegistryController {
     return this.svc.listPython(repo, cu.id, q, Math.max(1, Number(page) || 1));
   }
 
-  /** Candidates while typing a package to install: names, or versions after "==" (see RegistryService.suggestPython) */
+  /**
+   * Candidates while typing a package name: for Python, names or versions after "==" (see RegistryService.suggestPython);
+   * for Node.js (packages page search), names with their latest version.
+   */
   @Get('suggest')
-  suggest(@CurrentUser() cu: AuthUser, @Query('q') q = '', @Query('repo') repo?: string) {
+  suggest(@CurrentUser() cu: AuthUser, @Query('q') q = '', @Query('repo') repo?: string, @Query('ecosystem') eco = 'python') {
+    if (eco === 'node') return this.svc.suggestNode(repo || 'npm', cu.id, String(q));
     return this.svc.suggestPython(repo || config.hub.defaultPythonRepo, cu.id, String(q));
   }
 
