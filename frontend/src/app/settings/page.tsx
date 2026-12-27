@@ -1,20 +1,22 @@
 'use client';
-import { KeyRound, Moon, Sun, UserRound, Lock, Gauge } from 'lucide-react';
+import { KeyRound, Moon, Sun, UserRound, Lock, Gauge, Camera, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { CodeBlock } from '@/components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Avatar, CodeBlock } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAction, useApp } from '@/lib/app-context';
 import { bytes } from '@/lib/format';
 
 export default function SettingsPage() {
-  const { t, user, refreshUser, theme, toggleTheme, settings } = useApp();
+  const { t, user, refreshUser, theme, toggleTheme, settings, toast } = useApp();
   const act = useAction();
   const [profile, setProfile] = useState({ displayName: '', email: '', bio: '' });
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
   const [hubToken, setHubToken] = useState('');
   const [registry, setRegistry] = useState<any>(null);
   const [quota, setQuota] = useState<any>(null);
+  const [picBusy, setPicBusy] = useState(false);
+  const picRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (user) setProfile({ displayName: user.displayName, email: user.email, bio: user.bio || '' });
@@ -24,12 +26,38 @@ export default function SettingsPage() {
 
   if (!user) return null;
 
+  const uploadPicture = async (file: File) => {
+    setPicBusy(true);
+    try {
+      const blob = await squarePicture(file);
+      const fd = new FormData();
+      fd.append('file', blob, 'avatar.png');
+      if (await act(() => api.upload('/me/avatar', fd), t('Profile picture updated'))) await refreshUser();
+    } catch {
+      toast(t('This file is not an image the browser can read'), 'error');
+    } finally {
+      setPicBusy(false);
+    }
+  };
+
   return (
     <div className="page" style={{ maxWidth: 860 }}>
       <div className="col">
         <div className="card">
           <div className="card-head"><h3><UserRound size={14} /> {t('Profile')}</h3></div>
           <div className="card-body">
+            <div className="row profile-pic mb">
+              <Avatar name={user.username} avatar={user.avatar} size="xl" />
+              <div className="col" style={{ gap: 6 }}>
+                <b>{t('Profile picture')}</b>
+                <div className="muted small">{t('PNG, JPEG, WebP or GIF. It is cropped to a square.')}</div>
+                <div className="row">
+                  <button className="btn sm" disabled={picBusy} onClick={() => picRef.current?.click()}><Camera size={13} /> {picBusy ? t('Uploading…') : user.avatar ? t('Change picture') : t('Upload picture')}</button>
+                  {user.avatar && <button className="btn sm ghost danger" disabled={picBusy} onClick={async () => { if (await act(() => api.del('/me/avatar'), t('Profile picture removed'))) refreshUser(); }}><Trash2 size={13} /> {t('Remove')}</button>}
+                </div>
+                <input ref={picRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadPicture(f); }} />
+              </div>
+            </div>
             <div className="grid c2">
               <div className="field"><label>{t('Username')}</label><input value={user.username} disabled /></div>
               <div className="field"><label>{t('Display name')}</label><input value={profile.displayName} onChange={(e) => setProfile({ ...profile, displayName: e.target.value })} /></div>
@@ -106,4 +134,27 @@ export default function SettingsPage() {
       </div>
     </div>
   );
+}
+
+/** The picture's centre square, scaled to 256×256 PNG (small enough to upload, sharp on high-density screens) */
+async function squarePicture(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    if (!side) throw new Error('empty image');
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/png'));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

@@ -25,7 +25,7 @@ export default function ProfilePage() {
   return (
     <div className="page">
       <div className="page-head">
-        <Avatar name={u.username} size="lg" />
+        <Avatar name={u.username} avatar={u.avatar} size="lg" />
         <div>
           <h1>{u.displayName || u.username}</h1>
           <div className="sub">@{u.username} · {t('member since {d}', { d: new Date(u.createdAt).toLocaleDateString(lang) })}</div>

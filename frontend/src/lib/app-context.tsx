@@ -11,6 +11,8 @@ export interface Me {
   email: string;
   role: 'admin' | 'user' | 'guest';
   reputation: number;
+  /** profile picture version, null when none */
+  avatar?: number | null;
   bio: string;
   hubLinked: boolean;
 }

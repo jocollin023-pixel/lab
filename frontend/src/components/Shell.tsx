@@ -145,7 +145,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <>
             <Dropdown trigger={
               <button className="btn ghost user-menu-btn" style={{ paddingLeft: 4 }} title={unread > 0 ? t('{n} unread notifications', { n: unread }) : undefined}>
-                <span className="user-avatar"><Avatar name={user.username} />{unread > 0 && <span className="dot err user-unread-dot" />}</span>
+                <span className="user-avatar"><Avatar name={user.username} avatar={user.avatar} />{unread > 0 && <span className="dot err user-unread-dot" />}</span>
                 <span className="username">{user.username}</span>
               </button>
             }>

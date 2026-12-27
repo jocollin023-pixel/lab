@@ -19,6 +19,8 @@ export class User {
   @Column({ length: 16, default: 'active' }) status: 'active' | 'suspended';
   @Column({ type: 'text', nullable: true, select: false }) hubTokenEnc: string | null;
   @Column({ default: 0 }) reputation: number;
+  /** when the profile picture was last uploaded (null: initials); also its cache-busting version */
+  @Column({ type: 'timestamptz', nullable: true }) avatarAt: Date | null;
   /** Resource grade (basic | standard | advanced): the limits come from the admin's grade settings */
   @Column({ length: 16, default: 'basic' }) grade: string;
   @Column({ type: 'timestamptz', nullable: true }) lastLoginAt: Date | null;

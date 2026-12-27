@@ -16,6 +16,9 @@ const isWin = process.platform === 'win32';
 /** A path as one shell word (cmd on Windows, sh elsewhere) */
 const shWord = (s: string) => (isWin ? `"${s}"` : `'${s.replace(/'/g, `'\\''`)}'`);
 
+/** Writes installed packages into requirements.txt with their versions (see the script) */
+const PIN_SCRIPT = fs.readFileSync(path.resolve(__dirname, '..', '..', 'assets', 'pin_requirements.py'), 'utf8');
+
 const PKG_RE = /^[A-Za-z0-9][A-Za-z0-9._\-\[\],<>=!~ ]*$/;
 
 @Controller('projects/:id')
@@ -157,14 +160,12 @@ export class ExecutionController {
     const quoted = pkgs.map((p) => (isWin ? `"${p}"` : `'${p}'`)).join(' ');
     const venvPy = isWin ? '.venv\\Scripts\\python' : '.venv/bin/python';
     steps.push(body.uninstall ? `${venvPy} -m pip uninstall -y ${quoted}` : `${venvPy} -m pip install ${quoted}`);
-    if (body.save && !body.uninstall) {
-      const reqFile = path.join(dir, 'requirements.txt');
-      const cur = fs.existsSync(reqFile) ? fs.readFileSync(reqFile, 'utf8') : '';
-      const have = new Set(cur.split(/\r?\n/).map((l) => l.trim().split(/[<>=!~\[ ]/)[0].toLowerCase()).filter(Boolean));
-      const add = pkgs.filter((p) => !have.has(p.split(/[<>=!~\[ ]/)[0].toLowerCase()));
-      if (add.length) fs.writeFileSync(reqFile, (cur && !cur.endsWith('\n') ? cur + '\n' : cur) + add.join('\n') + '\n');
-    }
-    return this.jobs.submit(cu, { projectId: id, name: `${body.uninstall ? 'pip uninstall' : 'pip install'} ${pkgs.join(' ')}`.slice(0, 128), kind: 'shell', command: steps.join(' && '), timeLimitMin: 30 }, { forceLocal: true });
+    // after a successful install, requirements.txt gets each package with the version pip installed (numpy==2.5.5);
+    // a version the user typed (scipy>=1.13) is kept as typed
+    const save = !!body.save && !body.uninstall;
+    if (save) steps.push(`${venvPy} -c "import os;exec(os.environ['LABX_PIN_REQUIREMENTS'])" requirements.txt ${quoted}`);
+    return this.jobs.submit(cu, { projectId: id, name: `${body.uninstall ? 'pip uninstall' : 'pip install'} ${pkgs.join(' ')}`.slice(0, 128), kind: 'shell', command: steps.join(' && '), timeLimitMin: 30 },
+      { forceLocal: true, env: save ? { LABX_PIN_REQUIREMENTS: PIN_SCRIPT } : undefined });
   }
 
   /** The project's Python version, its .venv's version, and whether they differ */

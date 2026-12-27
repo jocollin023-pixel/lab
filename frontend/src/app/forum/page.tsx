@@ -78,7 +78,7 @@ function Forum() {
                   </div>
                 </div>
               ))}
-              <Pager page={page} total={data.total} pageSize={data.pageSize} onPage={setPage} />
+              <Pager page={page} total={data.total} pageSize={data.pageSize} onPage={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
             </>
           ) : <Empty icon={<MessagesSquare size={36} />} title={t('No discussions yet')} />}
         </div>

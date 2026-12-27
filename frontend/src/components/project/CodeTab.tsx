@@ -1,5 +1,6 @@
 'use client';
 import {
+  Maximize2, Minimize2,
   Download, FilePlus, FolderPlus, MessageSquare, Play, RefreshCw, Save, Square, Upload, X, Send, Check, Briefcase,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -32,6 +33,26 @@ export function CodeTab({ project, initialFile, onActiveFile }: { project: any; 
   const { t, lang, user } = useApp();
   const act = useAction();
   const pid = project.id;
+  // full screen editing: the editor fills the window (and the screen, when the browser allows it); Esc leaves
+  const [full, setFull] = useState(false);
+  const enterFull = () => {
+    setFull(true);
+    document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const exitFull = useCallback(() => {
+    setFull(false);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    // the browser's own Esc ends its full screen first: leave ours with it
+    const onFs = () => { if (!document.fullscreenElement) setFull(false); };
+    // Esc that no editor used (closing suggestions, leaving a notebook cell…) leaves too
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) exitFull(); };
+    document.addEventListener('fullscreenchange', onFs);
+    window.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('fullscreenchange', onFs); window.removeEventListener('keydown', onKey); };
+  }, [full, exitFull]);
   const canEdit = ['owner', 'admin', 'editor'].includes(project.myRole) && !project.archived;
   const canRun = project.canExecute && !project.archived;
   const [files, setFiles] = useState<OpenFile[]>([]);
@@ -261,7 +282,7 @@ export function CodeTab({ project, initialFile, onActiveFile }: { project: any; 
           <div className="proj-motto">{t('Keep thinking, Keep trying')}</div>
         </div>
 
-        <div className="ide-main">
+        <div className={`ide-main ${full ? 'fullscreen' : ''}`}>
           <div className="editor-tabs">
             {files.map((f) => (
               <div key={f.path} className={`editor-tab ${f.path === active ? 'active' : ''}`} onClick={() => setActive(f.path)} title={f.path}>
@@ -281,6 +302,8 @@ export function CodeTab({ project, initialFile, onActiveFile }: { project: any; 
                 {!isLive(cur) && cur.live !== 'connecting' && cur.kind === 'text' && canEdit && <button className="btn sm" disabled={!dirty(cur)} onClick={() => save()}><Save size={13} /> {t('Save')}</button>}
                 {!isLive(cur) && cur.live !== 'connecting' && cur.kind !== 'image' && <button className="btn sm ghost icon" title={t('Reload from disk')} onClick={reload}><RefreshCw size={13} /></button>}
                 <button className="btn sm ghost" onClick={() => setShowComments((s) => !s)}><MessageSquare size={13} /> {t('Comments')}</button>
+                <button className="btn sm ghost icon fullscreen-toggle" title={full ? t('Exit full screen (Esc)') : t('Full screen')} aria-label={full ? t('Exit full screen (Esc)') : t('Full screen')} aria-pressed={full}
+                  onClick={() => (full ? exitFull() : enterFull())}>{full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
                 {isPy && canRun && (
                   <>
                     <input placeholder={t('arguments')} value={args} onChange={(e) => setArgs(e.target.value)} style={{ width: 160, height: 26, fontSize: 12 }} className="mono" />
@@ -369,7 +392,7 @@ function CommentsPanel({ projectId, path, canModerate, onClose }: { projectId: s
         {items.length === 0 && <div className="muted small">{t('No comments yet.')}</div>}
         {items.map((c) => (
           <div key={c.id} className="card card-body" style={{ padding: 10, marginBottom: 8, opacity: c.resolved ? 0.6 : 1 }}>
-            <div className="row small"><Avatar name={c.user.username} /><b>{c.user.username}</b><span className="muted grow">{ago(c.createdAt, lang)}</span></div>
+            <div className="row small"><Avatar name={c.user.username} avatar={c.user.avatar} /><b>{c.user.username}</b><span className="muted grow">{ago(c.createdAt, lang)}</span></div>
             <div className="mt-s small"><Markdown>{c.body}</Markdown></div>
             {user && (
               <div className="row mt-s">

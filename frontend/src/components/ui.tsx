@@ -50,9 +50,17 @@ export function Empty({ icon, title, children }: { icon?: React.ReactNode; title
 }
 
 const COLORS = ['#3b5bdb', '#0ca678', '#e8590c', '#ae3ec9', '#1098ad', '#f03e3e', '#5c940d', '#d6336c', '#7048e8', '#f59f00'];
-export function Avatar({ name, size }: { name: string; size?: 'lg' }) {
+/** A user's profile picture (`avatar`: its version from the API), or their initials on a color of their own */
+export function Avatar({ name, size, avatar }: { name: string; size?: 'lg' | 'xl'; avatar?: number | null }) {
+  const [broken, setBroken] = useState(false);
   let h = 0;
   for (const c of name || '?') h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  if (avatar && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img className={`avatar ${size || ''}`} src={`/api/users/${encodeURIComponent(name)}/avatar?v=${avatar}`} alt={name} title={name} onError={() => setBroken(true)} />
+    );
+  }
   return (
     <span className={`avatar ${size || ''}`} style={{ background: COLORS[h % COLORS.length] }} title={name}>
       {(name || '?').slice(0, 2)}

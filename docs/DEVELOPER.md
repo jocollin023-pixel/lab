@@ -166,6 +166,15 @@ before the first start: secrets, paths and providers.
 over the default socket namespace. `EventBus` ([common/events.ts](../backend/src/common/events.ts)) is a
 pub/sub. It is in-process, or Redis when `REDIS_URL` is set. Run output and job status updates go through it.
 
+### Profile pictures
+
+`POST /api/me/avatar` stores `data/avatars/<userId>.<ext>` and sets `users.avatarAt`; `DELETE /api/me/avatar` removes
+both. Only PNG, JPEG, WebP and GIF are accepted, recognised by their first bytes (never SVG, which can carry scripts),
+up to 1 MB. The settings page crops the picture to its centre square and scales it to 256×256 PNG before uploading.
+`publicUser()` returns `avatar`: the upload time as a number, or null. `<Avatar name avatar>` then loads
+`GET /api/users/:username/avatar?v=<avatar>`, served with `nosniff`, a sandbox CSP and a one-year cache (the version
+changes the URL). It falls back to the coloured initials when there is no picture or it fails to load.
+
 ### Files and paths
 
 Never build a path from user input with `path.join`. Use `safeJoin(root, rel)` from
@@ -188,6 +197,215 @@ output-only changes do not appear on the Git page. Checking out or pulling a not
 version, which has no outputs.
 
 ## 5. Frontend
+
+**Markdown editing.** [components/MarkdownToolbar.tsx](../frontend/src/components/MarkdownToolbar.tsx) is the
+formatting bar: heading, bold, italic, code, link, image, quote, numbered and bulleted lists, rule, math, emoji, the
+preview switch and an optional Close. Its commands live in [lib/md-format.ts](../frontend/src/lib/md-format.ts). Each
+takes the text and selection and returns one replacement plus a new selection, so the same commands drive a
+`<textarea>` (`applyToTextarea`) and a CodeMirror view (`applyToView`). `MarkdownEditor` in `Markdown.tsx` is
+the toolbar, the text and a live preview side by side, used by Community and pull requests; images and files are
+uploaded by the image button, pasting or dropping. A notebook text cell being edited shows the same toolbar above its
+CodeMirror editor, the preview beside it, and Close renders the cell. Ctrl+B, I, K and E work in both.
+`Markdown` renders `$…# LabX developer guide
+
+This guide is for people who change LabX's code. To install LabX on a server, see [DEPLOY.md](DEPLOY.md).
+
+Contents:
+
+1. [Architecture in one page](#1-architecture-in-one-page)
+2. [Repository layout](#2-repository-layout)
+3. [Local development setup](#3-local-development-setup)
+4. [Backend](#4-backend)
+5. [Frontend](#5-frontend)
+6. [Real-time features](#6-real-time-features)
+7. [Running user code](#7-running-user-code)
+8. [Resources, grades and GPUs](#8-resources-grades-and-gpus)
+9. [Translations (English/Russian)](#9-translations)
+10. [Testing](#10-testing)
+11. [Rules for dependencies (offline, Node 20, Python 3.12)](#11-dependencies)
+12. [Recipes](#12-recipes)
+
+---
+
+## 1. Architecture in one page
+
+```
+Browser (Next.js app, React 18)
+  ├─ fetch /api/...            → NestJS controllers  → TypeORM → PostgreSQL
+  ├─ socket.io  /              → RealtimeGateway     (notifications, run/job output)
+  ├─ socket.io  /collab        → CollabGateway       (Yjs documents, presence, chat, kernel sharing)
+  ├─ socket.io  /terminal      → TerminalGateway     (xterm.js ⇄ node-pty in the sandbox)
+  └─ WebSocket  /jupyter/...   → jupyter.proxy       → jupyter_server of a notebook "workspace"
+
+NestJS API
+  ├─ projects/, git/, forum/, users/, admin/, registry/    plain REST
+  ├─ execution/  runs (interactive scripts), terminal
+  ├─ jobs/       batch jobs           ┐
+  ├─ workspaces/ notebook kernel servers ├─ compute/ (LocalProvider | SlurmProvider, sandbox, gpus)
+  └─ resources/  grades, quotas, upgrade requests ┘
+```
+
+Rules that hold everywhere:
+
+- **One origin.** In development `scripts/gateway.mjs` (port 3000) plays the role of nginx. Cookies and sockets only work through it.
+- **The API is the only authority.** The UI hides buttons for convenience; every permission is checked again in the API.
+- **User code never runs in the API process.** It runs as a child process (or Slurm job) inside the sandbox (§7).
+- **Files on disk are the source of truth** for project content. The database holds metadata. Each project is a git repository in `DATA_DIR/projects/<id>`.
+
+## 2. Repository layout
+
+```
+backend/
+  src/
+    main.ts               bootstrap: Nest app, cookie parser, global prefix /api, socket.io adapter
+    app.module.ts         registers every controller/service/entity (one module, no feature modules)
+    config.ts             all environment variables, read once (backend/.env is loaded here)
+    bootstrap.ts          first-start seeding (admin user, forum categories)
+    entities/index.ts     every TypeORM entity
+    common/               auth (guard, decorators, JWT), events (EventBus), util (safeJoin, …)
+    core/                 SettingsService (settings, grades, quotaFor), notifications, RealtimeGateway
+    projects/ git/ forum/ users/ admin/ registry/
+    execution/            runs.service (interactive runs), terminal.gateway
+    jobs/ workspaces/     batch jobs, notebook kernel servers (+ jupyter.proxy)
+    compute/              provider.ts (interface), local.provider, slurm.provider, sandbox.ts, gpus.ts
+    resources/            ResourcesService (limits, storage, grade requests) + controllers
+    collab/               collab.gateway (Yjs), ydoc.ts, notebook-kernels.ts, chat.ts, colors.ts
+  assets/job_runner.py    wraps every job/run: status.json, logs, exit code
+frontend/
+  src/app/                Next.js app-router pages (one folder per route)
+  src/components/         Shell (sidebar), ui.tsx (shared widgets), project/* (project tabs), notebook/*
+  src/lib/                api.ts (fetch wrapper), app-context (user, settings, t(), theme),
+                          socket.ts, collab.ts (Yjs client), kernel.ts, chat.ts, i18n*.ts
+deploy/                   nginx site, systemd units
+scripts/                  gateway.mjs, smoke-test.mjs, check-i18n.cjs, prepare-/install-offline.sh
+offline/                  requirements-workspace.txt (+ downloaded bundle, git-ignored)
+docs/                     this guide and the deployment guide
+```
+
+## 3. Local development setup
+
+Prerequisites: Node **20**, Python **3.12**, PostgreSQL, git. Windows, macOS and Linux all work for
+development. Only Linux has the sandbox, so the terminal is blocked elsewhere until you allow it in
+*Admin → Settings*.
+
+```bash
+# database
+createdb -E UTF8 -T template0 labx
+
+# workspace interpreter (kernels + runs)
+python3.12 -m venv data/python
+data/python/bin/pip install -r offline/requirements-workspace.txt      # Windows: data\python\Scripts\pip
+
+# backend
+cd backend
+cp .env.example .env      # DB_*, PYTHON_BIN=../data/python/bin/python, JUPYTER_BIN=../data/python/bin/jupyter
+npm ci
+npm run dev               # tsc --watch + node --watch dist/main.js → http://127.0.0.1:4000/api/health
+
+# frontend (second terminal)
+cd frontend
+npm ci
+npm run dev               # http://127.0.0.1:3001
+
+# single origin (third terminal) — open THIS one in the browser
+node scripts/gateway.mjs  # http://localhost:3000
+```
+
+Log in as `admin` / `admin12345`, the defaults from `.env.example`.
+
+Notes:
+- Build the backend with `npm run build` (plain `tsc -p tsconfig.build.json`). The Nest CLI is not used.
+- `npm run typecheck` exists in both apps. Run it before committing.
+- After `npm run build` in the frontend, restart `next start`. A running server keeps the old build.
+- Registration is rate-limited to 10 per IP per hour, in memory. Restarting the API resets the limit, which helps when tests create many users.
+
+## 4. Backend
+
+### Modules and wiring
+
+There is a single `AppModule`. A new controller, service or entity must be added to the lists in
+[app.module.ts](../backend/src/app.module.ts). Entities live in [entities/index.ts](../backend/src/entities/index.ts).
+
+### Database schema
+
+TypeORM with `synchronize` controlled by `DB_SYNC`; there are no migrations. Consequences:
+
+- Adding an entity, or a nullable column or one with a default, is safe. The column appears at the next start.
+- **Renaming or dropping** a column loses data under synchronize. Add the new column, copy the data in `bootstrap.ts`, and remove the old column in a later release.
+- Use `type: 'jsonb'` for structured settings. Use `timestamptz` (`CreateDateColumn`) for times.
+
+### Authentication and permissions
+
+[common/auth.ts](../backend/src/common/auth.ts) holds the auth pieces:
+
+- A **global guard** authenticates every route from the `pylab_token` HTTP-only cookie (JWT). The platform was
+  called PyLab before; a few internal names keep the old prefix so that renaming did not log users out or
+  lose data: this cookie, the `pylab-secret:` salt of stored registry tokens, and the browser storage keys
+  `pylab-theme`, `pylab.sidebarPinned` and `pylab.chatRead.*`. A platform name saved as "PyLab" in the
+  admin settings is shown as "LabX".
+- `@Public()` opens a route to logged-out users.
+- `@Roles('admin')` restricts a route to platform admins, on a controller or on a method.
+- `@CurrentUser()` injects `{ id, username, role }`.
+
+Project-level permissions (roles `owner` / `admin` / `editor` / `viewer`, plus `guest` for public projects) are checked in
+`ProjectsService`. Use its helpers rather than querying memberships yourself:
+`require(user, projectId, minRole)` returns the access or throws, and `requireExecute(user, projectId)` is for
+anything that runs code (see how files.controller does it).
+
+Socket gateways authenticate from the same cookie when the socket connects. See `verifyToken` and
+`parseCookies` in auth.ts.
+
+### Settings
+
+`SettingsService` (in [core/core.services.ts](../backend/src/core/core.services.ts)) holds the platform
+settings that an admin edits in the UI:
+
+- language, site name, registration, guest access, `grades` and `allowUnsandboxedTerminal`;
+- they are stored in the `SystemSetting` table and cached;
+- defaults are in `DEFAULT_SETTINGS`;
+- the public part goes to the UI through `GET /api/settings/public`.
+
+Put new admin-controlled options here, not in `.env`. Reserve `.env` for things the operator must decide
+before the first start: secrets, paths and providers.
+
+### Notifications and events
+
+`NotificationsService.notify(userId, type, title, body, link)` stores a notification and pushes it
+over the default socket namespace. `EventBus` ([common/events.ts](../backend/src/common/events.ts)) is a
+pub/sub. It is in-process, or Redis when `REDIS_URL` is set. Run output and job status updates go through it.
+
+### Profile pictures
+
+`POST /api/me/avatar` stores `data/avatars/<userId>.<ext>` and sets `users.avatarAt`; `DELETE /api/me/avatar` removes
+both. Only PNG, JPEG, WebP and GIF are accepted, recognised by their first bytes (never SVG, which can carry scripts),
+up to 1 MB. The settings page crops the picture to its centre square and scales it to 256×256 PNG before uploading.
+`publicUser()` returns `avatar`: the upload time as a number, or null. `<Avatar name avatar>` then loads
+`GET /api/users/:username/avatar?v=<avatar>`, served with `nosniff`, a sandbox CSP and a one-year cache (the version
+changes the URL). It falls back to the coloured initials when there is no picture or it fails to load.
+
+### Files and paths
+
+Never build a path from user input with `path.join`. Use `safeJoin(root, rel)` from
+[common/util.ts](../backend/src/common/util.ts). It normalises the path, resolves symlinks with
+`realpath`, and refuses anything outside `root`, including dangling symlinks.
+
+### Notebook outputs and git
+
+Notebook outputs are never committed. Every git the platform runs (the Git page and the project terminal)
+gets a clean filter for `*.ipynb` through `GIT_CONFIG_*` environment variables
+([git/nbstrip.ts](../backend/src/git/nbstrip.ts)). The filter is
+[assets/nbstrip.py](../backend/assets/nbstrip.py): it clears outputs, execution counts and per-run cell
+metadata as git stages a notebook. The file on disk keeps its outputs. Nothing is written into the project,
+and it can be turned off per project (the `stripNotebookOutputs` column, in Settings → Git, on by default)
+or per file with `-filter` in the project's `.gitattributes`. Details: [NOTEBOOK-GIT.md](NOTEBOOK-GIT.md).
+
+Git marks a notebook as modified when only its size changed, without consulting the filter. So
+`GitService.status()` re-adds notebooks whose filtered content equals the index. This stages nothing, so
+output-only changes do not appear on the Git page. Checking out or pulling a notebook writes the stored
+version, which has no outputs.
+
+ and `$…$` with KaTeX (`remark-math`, `rehype-katex`; fonts and CSS come from the
+`katex` package, so they work offline).
 
 - Next.js 14 **app router**, client components (`'use client'`) almost everywhere. The API is the backend, so
   server components are not used for data.
@@ -320,6 +538,12 @@ the open "(" (a "(" after a name, ")" or "]"; not in comments or strings), waits
 `POST /api/projects/:id/signature` (same body as `complete`). The worker's `signatures` operation answers with
 jedi's first overload, plus a count of overloads with different parameter names (numpy has hundreds that differ only in
 type annotations). Escape, leaving the call, or leaving the editor hides it.
+
+**Pinned requirements.** With "Add to requirements.txt" ticked, the install job runs
+[assets/pin_requirements.py](../backend/assets/pin_requirements.py) in the project's .venv after pip succeeds. It
+passes the script's text in the job's `LABX_PIN_REQUIREMENTS` variable, through `jobs.submit(…, { env })`, which
+is set by the platform only. A bare name is written as `name==<installed version>`; a version the user typed is kept.
+An existing line for the package is replaced in place.
 
 **Plots in notebooks.** Scripts and jobs get `MPLBACKEND=Agg` (no display). The kernel server gets
 `module://matplotlib_inline.backend_inline` (in `workspaces.service.ts`), so `plt.show()` draws the figure under the

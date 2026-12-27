@@ -22,6 +22,7 @@ interface SharedKernel { workspaceId: string; sessionId: string; kernelId: strin
 import { applyOutput, CellType, newCellId } from '@/lib/notebook';
 import { pythonCompletion } from '@/lib/py-complete';
 import { Markdown } from '../Markdown';
+import { applyToView, MarkdownToolbar, shortcut } from '../MarkdownToolbar';
 import { Outputs } from './Outputs';
 
 type RunState = 'queued' | 'running';
@@ -560,7 +561,10 @@ const CellView = memo(function CellView({
   const { t } = useApp();
   const cm = useRef<ReactCodeMirrorRef>(null);
   const [answer, setAnswer] = useState('');
-  const mdText = useYText(cell.ytext, !editing);
+  // a text cell's preview follows the typing while it is edited, and collaborators' typing while it is rendered
+  const mdText = useYText(cell.ytext, !editing || cell.type === 'markdown');
+  const [mdPreview, setMdPreview] = useState(true);
+  const mdEditing = editing && cell.type === 'markdown' && !readOnly;
 
   useEffect(() => {
     if (!focusN) return;
@@ -587,6 +591,8 @@ const CellView = memo(function CellView({
     const atBottom = (v: EditorView) => v.state.doc.lineAt(v.state.selection.main.head).number === v.state.doc.lines;
     return [
       cell.type === 'code' ? python() : cell.type === 'markdown' ? markdown() : [],
+      // Ctrl+B / I / K / E in text cells, like the toolbar
+      cell.type === 'markdown' ? keymap.of([{ any: (v, e) => { const cmd = shortcut(e); if (!cmd) return false; applyToView(v, cmd); e.preventDefault(); return true; } }]) : [],
       // suggestions from the project's environment, knowing the imports and names of the cells above
       cell.type === 'code' && !readOnly ? pythonCompletion({ projectId: h.projectId, path: h.path, before: () => h.codeBefore(id) }) : [],
       EditorView.lineWrapping,
@@ -635,7 +641,15 @@ const CellView = memo(function CellView({
             {here.map((p) => <span key={p.id} className="nbe-peer" style={{ background: p.color }}>{p.name}</span>)}
           </div>
         )}
+        {mdEditing && (
+          <MarkdownToolbar
+            run={(cmd) => { const v = cm.current?.view; if (v) applyToView(v, cmd); }}
+            preview={mdPreview} onPreview={() => setMdPreview((p) => !p)}
+            onClose={() => h.run(cell.id, 'stay')}
+          />
+        )}
         {editing ? (
+          <div className={mdEditing ? `md-split nb ${mdPreview ? 'with-preview' : ''}` : undefined}>
           <div className="nbe-src">
             <CodeMirror
               ref={cm}
@@ -647,6 +661,12 @@ const CellView = memo(function CellView({
               placeholder={cell.type === 'markdown' ? t('Markdown text… (Shift+Enter to render)') : ''}
               basicSetup={{ highlightSpecialChars: false, lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, autocompletion: cell.type !== 'code' || readOnly, bracketMatching: true, closeBrackets: true, indentOnInput: true, tabSize: 4, history: false, historyKeymap: false }}
             />
+          </div>
+          {mdEditing && mdPreview && (
+            <div className="md-preview">
+              {mdText.trim() ? <Markdown mentions={false}>{mdText}</Markdown> : <span className="muted small">{t('Nothing to preview')}</span>}
+            </div>
+          )}
           </div>
         ) : (
           <div className="nbe-md" onDoubleClick={() => h.editMarkdown(cell.id)}>

@@ -130,13 +130,13 @@ function PullDetail({ project, num, onBack }: { project: any; num: number; onBac
       {tab === 'conversation' && (
         <div className="col" style={{ maxWidth: 900 }}>
           <div className="card card-body">
-            <div className="row small mb"><Avatar name={pr.author.username} /><b>{pr.author.username}</b><span className="muted">{ago(pr.createdAt, lang)}</span></div>
+            <div className="row small mb"><Avatar name={pr.author.username} avatar={pr.author.avatar} /><b>{pr.author.username}</b><span className="muted">{ago(pr.createdAt, lang)}</span></div>
             {pr.description ? <Markdown>{pr.description}</Markdown> : <span className="muted">{t('No description provided.')}</span>}
           </div>
           {pr.comments.map((c: any) => (
             <div key={c.id} className="card card-body" style={c.kind === 'approve' ? { borderColor: 'var(--ok)' } : c.kind === 'request_changes' ? { borderColor: 'var(--err)' } : undefined}>
               <div className="row small mb">
-                <Avatar name={c.user.username} /><b>{c.user.username}</b>
+                <Avatar name={c.user.username} avatar={c.user.avatar} /><b>{c.user.username}</b>
                 {c.kind === 'approve' && <span className="badge ok"><Check size={11} /> {t('approved')}</span>}
                 {c.kind === 'request_changes' && <span className="badge err"><X size={11} /> {t('requested changes')}</span>}
                 <span className="muted">{ago(c.createdAt, lang)}</span>

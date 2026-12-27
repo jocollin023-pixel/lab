@@ -1,8 +1,11 @@
 import {
-  BadRequestException, Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, Post, Put,
-  Query, Req, Res, UnauthorizedException, ForbiddenException,
+  BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Put,
+  Query, Req, Res, UnauthorizedException, ForbiddenException, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { InjectRepository } from '@nestjs/typeorm';
+import * as fs from 'fs';
+import * as path from 'path';
 import * as bcrypt from 'bcryptjs';
 import type { Request, Response } from 'express';
 import { ILike, Repository } from 'typeorm';
@@ -17,8 +20,25 @@ export function clientIp(req: Request) {
 }
 
 export function publicUser(u: User) {
-  return { id: u.id, username: u.username, displayName: u.displayName, reputation: u.reputation, role: u.role };
+  return {
+    id: u.id, username: u.username, displayName: u.displayName, reputation: u.reputation, role: u.role,
+    // profile picture version (GET /api/users/:username/avatar?v=…), null when the user has none
+    avatar: u.avatarAt ? new Date(u.avatarAt).getTime() : null,
+  };
 }
+
+/* ---- profile pictures: data/avatars/<userId>.<ext> ---- */
+
+const AVATAR_DIR = path.join(config.dataDir, 'avatars');
+const AVATAR_MAX = 1024 * 1024;
+/** Image types accepted, by their first bytes (never SVG: it can carry scripts) */
+const AVATAR_TYPES: { ext: string; mime: string; test: (b: Buffer) => boolean }[] = [
+  { ext: 'png', mime: 'image/png', test: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  { ext: 'jpg', mime: 'image/jpeg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { ext: 'webp', mime: 'image/webp', test: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' },
+  { ext: 'gif', mime: 'image/gif', test: (b) => /^GIF8[79]a/.test(b.subarray(0, 6).toString('latin1')) },
+];
+const avatarFiles = (userId: string) => AVATAR_TYPES.map((t) => ({ ...t, file: path.join(AVATAR_DIR, `${userId}.${t.ext}`) }));
 
 function setAuthCookie(res: Response, token: string) {
   res.cookie(COOKIE_NAME, token, {
@@ -129,6 +149,43 @@ export class UsersController {
     }
     await this.users.update(cu.id, patch);
     return { ok: true };
+  }
+
+  /** Upload a profile picture (PNG, JPEG, WebP or GIF up to 1 MB; the page crops and shrinks it to 256×256 first) */
+  @Post('me/avatar') @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: AVATAR_MAX } }))
+  async uploadAvatar(@CurrentUser() cu: AuthUser, @UploadedFile() file: Express.Multer.File) {
+    if (!file?.buffer?.length) throw new BadRequestException('No file');
+    const type = AVATAR_TYPES.find((t) => t.test(file.buffer));
+    if (!type) throw new BadRequestException('The picture must be a PNG, JPEG, WebP or GIF image');
+    fs.mkdirSync(AVATAR_DIR, { recursive: true });
+    for (const f of avatarFiles(cu.id)) fs.rmSync(f.file, { force: true });
+    fs.writeFileSync(path.join(AVATAR_DIR, `${cu.id}.${type.ext}`), file.buffer);
+    const avatarAt = new Date();
+    await this.users.update(cu.id, { avatarAt });
+    invalidateUserCache(cu.id);
+    return { avatar: avatarAt.getTime() };
+  }
+
+  @Delete('me/avatar')
+  async deleteAvatar(@CurrentUser() cu: AuthUser) {
+    for (const f of avatarFiles(cu.id)) fs.rmSync(f.file, { force: true });
+    await this.users.update(cu.id, { avatarAt: null });
+    invalidateUserCache(cu.id);
+    return { avatar: null };
+  }
+
+  /** A user's profile picture. The URL carries ?v=<version>, so it can be cached for good */
+  @Public() @Get('users/:username/avatar')
+  async avatar(@Param('username') username: string, @Res() res: Response) {
+    const u = await this.users.findOne({ where: { username } });
+    const f = u?.avatarAt ? avatarFiles(u.id).find((x) => fs.existsSync(x.file)) : undefined;
+    if (!f) { res.status(404).end(); return; }
+    res.setHeader('Content-Type', f.mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    fs.createReadStream(f.file).pipe(res);
   }
 
   @Put('me/password')

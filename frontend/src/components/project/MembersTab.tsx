@@ -37,7 +37,7 @@ export function MembersTab({ project }: { project: any }) {
           <tbody>
             {data.members.map((m: any) => (
               <tr key={m.id}>
-                <td><div className="row"><Avatar name={m.user.username} /><div><UserLink user={m.user} /><div className="muted small">{m.user.displayName}</div></div></div></td>
+                <td><div className="row"><Avatar name={m.user.username} avatar={m.user.avatar} /><div><UserLink user={m.user} /><div className="muted small">{m.user.displayName}</div></div></div></td>
                 <td>
                   {isAdmin && m.role !== 'owner' ? (
                     <select className="sm" value={m.role} style={{ width: 120 }} onChange={async (e) => { if (await act(() => api.put(`/projects/${project.id}/members/${m.id}`, { role: e.target.value }))) load(); }}>
@@ -86,7 +86,7 @@ export function MembersTab({ project }: { project: any }) {
                   <input value={invite.user} onChange={(e) => setInvite({ ...invite, user: e.target.value })} />
                   {suggest.length > 0 && (
                     <div className="menu" style={{ left: 0, right: 0, top: '100%' }}>
-                      {suggest.map((s) => <button key={s.id} onClick={() => { setInvite({ ...invite, user: s.username }); setSuggest([]); }}><Avatar name={s.username} /> {s.username} <span className="muted small">{s.displayName}</span></button>)}
+                      {suggest.map((s) => <button key={s.id} onClick={() => { setInvite({ ...invite, user: s.username }); setSuggest([]); }}><Avatar name={s.username} avatar={s.avatar} /> {s.username} <span className="muted small">{s.displayName}</span></button>)}
                     </div>
                   )}
                 </div>

@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { DataSource, In, Repository } from 'typeorm';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/auth';
-import { randomToken, rateLimit, TooManyRequestsException } from '../common/util';
+import { pageParams, randomToken, rateLimit, TooManyRequestsException } from '../common/util';
 import { config } from '../config';
 import { AuditService, NotificationsService, SettingsService } from '../core/core.services';
 import { ForumCategory, ForumPost, ForumReply, ForumTag, Project, Report, User, Vote } from '../entities';
@@ -63,8 +63,8 @@ export class ForumController {
   @Public() @Get('posts')
   async list(@CurrentUser() cu: AuthUser | undefined, @Query() q: any) {
     await this.guard(cu);
-    const take = 20;
-    const page = Math.max(1, Number(q.page) || 1);
+    // 10 discussions a page by default (?pageSize= up to 50)
+    const { page, take } = pageParams(q.page, q.pageSize, 10, 50);
     const qb = this.posts.createQueryBuilder('p').leftJoinAndSelect('p.author', 'a').leftJoinAndSelect('p.category', 'c')
       .leftJoinAndSelect('p.tags', 't').where('p.deleted = false');
     if (q.category) qb.andWhere('c.slug = :slug', { slug: q.category });

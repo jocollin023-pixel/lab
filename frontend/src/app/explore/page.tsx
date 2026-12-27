@@ -1,8 +1,8 @@
 'use client';
-import { Compass } from 'lucide-react';
+import { Compass, LayoutGrid, List } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
-import { ProjectCard } from '@/components/ProjectCard';
+import { ProjectCard, ProjectRow } from '@/components/ProjectCard';
 import { Empty, LoadingPage, Pager } from '@/components/ui';
 import { api, q as qs } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
@@ -16,6 +16,10 @@ function Explore() {
   const [sort, setSort] = useState('updated');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<any>(null);
+  // list (default) or cards, remembered in this browser
+  const [view, setView] = useState<'list' | 'grid'>('list');
+  useEffect(() => { if (localStorage.getItem('labx.exploreView') === 'grid') setView('grid'); }, []);
+  const pickView = (v: 'list' | 'grid') => { setView(v); localStorage.setItem('labx.exploreView', v); };
 
   useEffect(() => setQuery(initial), [initial]);
   useEffect(() => {
@@ -39,11 +43,25 @@ function Explore() {
           <option value="forks">{t('Most forks')}</option>
         </select>
         <button className="btn primary">{t('Search')}</button>
+        <div className="seg" role="group" aria-label={t('View')}>
+          <button type="button" className={view === 'list' ? 'active' : ''} title={t('List')} aria-label={t('List')} onClick={() => pickView('list')}><List size={15} /></button>
+          <button type="button" className={view === 'grid' ? 'active' : ''} title={t('Cards')} aria-label={t('Cards')} onClick={() => pickView('grid')}><LayoutGrid size={15} /></button>
+        </div>
       </form>
       {!data ? <LoadingPage /> : data.items.length ? (
         <>
-          <div className="grid cards">{data.items.map((p: any) => <ProjectCard key={p.id} p={p} />)}</div>
-          <Pager page={page} total={data.total} pageSize={data.pageSize} onPage={setPage} />
+          {view === 'list' ? (
+            <div className="card">
+              <div className="card-head"><span className="muted small">{t('{n} projects', { n: data.total })}</span></div>
+              <div className="project-list">{data.items.map((p: any) => <ProjectRow key={p.id} p={p} />)}</div>
+              <Pager page={page} total={data.total} pageSize={data.pageSize} onPage={setPage} />
+            </div>
+          ) : (
+            <>
+              <div className="grid cards">{data.items.map((p: any) => <ProjectCard key={p.id} p={p} />)}</div>
+              <Pager page={page} total={data.total} pageSize={data.pageSize} onPage={setPage} />
+            </>
+          )}
         </>
       ) : (
         <div className="card"><Empty icon={<Compass size={36} />} title={t('No public projects found')} /></div>

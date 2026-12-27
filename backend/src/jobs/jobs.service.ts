@@ -69,7 +69,8 @@ export class JobsService implements OnModuleInit {
     return job.provider === 'local' ? this.compute.local : this.compute.provider;
   }
 
-  async submit(user: AuthUser, body: any, opts: { forceLocal?: boolean } = {}) {
+  /** `opts.env`: extra variables for the job, set by the platform itself (never taken from a request body) */
+  async submit(user: AuthUser, body: any, opts: { forceLocal?: boolean; env?: Record<string, string> } = {}) {
     const a = await this.projects.requireExecute(user, String(body.projectId));
     const kind = body.kind === 'shell' ? 'shell' : 'python';
     const command = String(body.command || '').trim();
@@ -103,7 +104,7 @@ export class JobsService implements OnModuleInit {
       const r = await this.providerFor(job).submitJob({
         jobId: job.id, jobDir: this.dir(job.id), projectDir, argv, cpu: res.cpu, memoryMb: res.memoryMb, gpus: res.gpus, gpuIds, timeLimitMin,
         partition: job.partition, userId: user.id, username: user.username,
-        env: await this.compute.env(user, a.project, projectDir, { LABX_JOB_ID: job.id, ...(provider === 'local' ? gpuEnv(gpuIds) : {}) }),
+        env: await this.compute.env(user, a.project, projectDir, { ...(opts.env || {}), LABX_JOB_ID: job.id, ...(provider === 'local' ? gpuEnv(gpuIds) : {}) }),
       });
       await this.jobs.update(job.id, { externalId: r.externalId, node: r.node ?? null });
     } catch (e) {
