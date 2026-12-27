@@ -539,11 +539,12 @@ the open "(" (a "(" after a name, ")" or "]"; not in comments or strings), waits
 jedi's first overload, plus a count of overloads with different parameter names (numpy has hundreds that differ only in
 type annotations). Escape, leaving the call, or leaving the editor hides it.
 
-**Pinned requirements.** With "Add to requirements.txt" ticked, the install job runs
+**Pinned requirements.** With "Update requirements.txt" ticked, the install job runs
 [assets/pin_requirements.py](../backend/assets/pin_requirements.py) in the project's .venv after pip succeeds. It
 passes the script's text in the job's `LABX_PIN_REQUIREMENTS` variable, through `jobs.submit(…, { env })`, which
 is set by the platform only. A bare name is written as `name==<installed version>`; a version the user typed is kept.
-An existing line for the package is replaced in place.
+An existing line for the package is replaced in place. After an uninstall, the same script runs with `--remove` and
+deletes the packages' lines (comments, blank lines and `-r`/`-e` lines stay).
 
 **Plots in notebooks.** Scripts and jobs get `MPLBACKEND=Agg` (no display). The kernel server gets
 `module://matplotlib_inline.backend_inline` (in `workspaces.service.ts`), so `plt.show()` draws the figure under the

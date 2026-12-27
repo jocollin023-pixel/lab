@@ -92,7 +92,7 @@ export function EnvTab({ project }: { project: any }) {
         <div className="card-body">
           <p className="muted small">{t('Packages are installed from the private registry into the project environment.')}</p>
           <PackageInput value={pkgs} onChange={setPkgs} disabled={!can} onEnter={() => pkgs.trim() && install(false)} />
-          <label className="check mt-s"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> {t('Add to requirements.txt')}</label>
+          <label className="check mt-s"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> {t('Update requirements.txt')}</label>
           <button className="btn primary mt-s" disabled={!can || !pkgs.trim()} onClick={() => install(false)}>{t('Install')}</button>
           <div className="mt"><Link href="/packages" className="small">{t('Browse the package registry →')}</Link></div>
         </div>

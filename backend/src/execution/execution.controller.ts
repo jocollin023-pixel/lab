@@ -160,10 +160,10 @@ export class ExecutionController {
     const quoted = pkgs.map((p) => (isWin ? `"${p}"` : `'${p}'`)).join(' ');
     const venvPy = isWin ? '.venv\\Scripts\\python' : '.venv/bin/python';
     steps.push(body.uninstall ? `${venvPy} -m pip uninstall -y ${quoted}` : `${venvPy} -m pip install ${quoted}`);
-    // after a successful install, requirements.txt gets each package with the version pip installed (numpy==2.5.5);
-    // a version the user typed (scipy>=1.13) is kept as typed
-    const save = !!body.save && !body.uninstall;
-    if (save) steps.push(`${venvPy} -c "import os;exec(os.environ['LABX_PIN_REQUIREMENTS'])" requirements.txt ${quoted}`);
+    // "Update requirements.txt": after a successful install each package is written with the version pip installed
+    // (numpy==2.5.5; a version the user typed, scipy>=1.13, is kept); after an uninstall its lines are removed
+    const save = !!body.save;
+    if (save) steps.push(`${venvPy} -c "import os;exec(os.environ['LABX_PIN_REQUIREMENTS'])" ${body.uninstall ? '--remove ' : ''}requirements.txt ${quoted}`);
     return this.jobs.submit(cu, { projectId: id, name: `${body.uninstall ? 'pip uninstall' : 'pip install'} ${pkgs.join(' ')}`.slice(0, 128), kind: 'shell', command: steps.join(' && '), timeLimitMin: 30 },
       { forceLocal: true, env: save ? { LABX_PIN_REQUIREMENTS: PIN_SCRIPT } : undefined });
   }

@@ -802,4 +802,5 @@ export const ru: Record<string, string> = {
   'Show preview': 'Показать предпросмотр',
   'Exit full screen (Esc)': 'Выйти из полноэкранного режима (Esc)',
   'Full screen': 'Во весь экран',
+  'Update requirements.txt': 'Обновлять requirements.txt',
 };
