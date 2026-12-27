@@ -24,6 +24,7 @@ data/
 offline/npm-cache/
 offline/wheels/
 offline/node/
+offline/debs/
 offline/*.tgz
 
 # Logs and OS / editor files

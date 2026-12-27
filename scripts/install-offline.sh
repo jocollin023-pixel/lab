@@ -2,6 +2,7 @@
 # Install LabX on an air-gapped Linux server from a folder prepared by scripts/prepare-offline.sh.
 # Requirements already present on the server: PostgreSQL 14+, python3.12 (+ venv), git, nginx (optional: redis, slurm).
 # Usage (as root):  PREFIX=/opt/labx ./scripts/install-offline.sh
+# On Ubuntu, deploy/ubuntu/install-single-node.sh and install-cluster.sh run this and do the rest too.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 PREFIX="${PREFIX:-/opt/labx}"
@@ -41,6 +42,8 @@ echo "==> systemd + nginx"
 cp "$PREFIX/deploy/systemd/"*.service /etc/systemd/system/
 [ -d /etc/nginx/conf.d ] && cp -n "$PREFIX/deploy/nginx/labx.conf" /etc/nginx/conf.d/labx.conf || true
 systemctl daemon-reload
+# The Ubuntu installers (deploy/ubuntu/) do the remaining steps themselves
+[ -n "${LABX_INSTALLER:-}" ] && exit 0
 echo
 echo "Next steps:"
 echo "  1. createdb:  sudo -u postgres psql -c \"CREATE USER labx PASSWORD '...';\" -c \"CREATE DATABASE labx OWNER labx ENCODING 'UTF8' TEMPLATE template0;\""

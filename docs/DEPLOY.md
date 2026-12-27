@@ -3,6 +3,11 @@
 This guide installs LabX on a Linux server that has **no internet connection**. It also covers user-code
 isolation, resource limits, GPUs, Slurm, backups, upgrades and troubleshooting.
 
+**On Ubuntu, the scripts in [`deploy/ubuntu/`](../deploy/ubuntu/) do all of the install steps for you:**
+[DEPLOY-UBUNTU-SINGLE.md](DEPLOY-UBUNTU-SINGLE.md) for one server, and
+[DEPLOY-UBUNTU-CLUSTER.md](DEPLOY-UBUNTU-CLUSTER.md) for a control node with Slurm compute nodes. This guide
+explains each step, for other distributions and for reference.
+
 Contents:
 
 1. [Architecture](#1-architecture)
