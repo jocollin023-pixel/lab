@@ -154,13 +154,13 @@ function UsersAdmin() {
                   <td><b>{u.username}</b><div className="muted small">{u.displayName}</div></td>
                   <td className="small">{u.email}</td>
                   <td>
-                    <select value={u.role} disabled={u.id === me?.id} style={{ height: 28, width: 110 }} onChange={async (e) => { if (await act(() => api.put(`/admin/users/${u.id}`, { role: e.target.value }))) load(); }}>
+                    <select className="sm" value={u.role} disabled={u.id === me?.id} style={{ width: 110 }} onChange={async (e) => { if (await act(() => api.put(`/admin/users/${u.id}`, { role: e.target.value }))) load(); }}>
                       {['admin', 'user', 'guest'].map((r) => <option key={r} value={r}>{t(r)}</option>)}
                     </select>
                   </td>
                   <td><StatusBadge status={u.status} /></td>
                   <td className="small nowrap">
-                    <select value={u.grade || 'basic'} style={{ height: 28, width: 120 }} onChange={async (e) => { if (await act(() => api.put(`/admin/users/${u.id}/grade`, { grade: e.target.value }), t('Grade changed'))) load(); }}>
+                    <select className="sm" value={u.grade || 'basic'} style={{ width: 120 }} onChange={async (e) => { if (await act(() => api.put(`/admin/users/${u.id}/grade`, { grade: e.target.value }), t('Grade changed'))) load(); }}>
                       {grades.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                     </select>
                     {u.quota && <span className="badge accent" title={t('An individual quota overrides the grade')} style={{ marginLeft: 6 }}>{t('custom')}</span>}

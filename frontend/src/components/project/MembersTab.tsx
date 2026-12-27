@@ -40,7 +40,7 @@ export function MembersTab({ project }: { project: any }) {
                 <td><div className="row"><Avatar name={m.user.username} /><div><UserLink user={m.user} /><div className="muted small">{m.user.displayName}</div></div></div></td>
                 <td>
                   {isAdmin && m.role !== 'owner' ? (
-                    <select value={m.role} style={{ width: 120, height: 28 }} onChange={async (e) => { if (await act(() => api.put(`/projects/${project.id}/members/${m.id}`, { role: e.target.value }))) load(); }}>
+                    <select className="sm" value={m.role} style={{ width: 120 }} onChange={async (e) => { if (await act(() => api.put(`/projects/${project.id}/members/${m.id}`, { role: e.target.value }))) load(); }}>
                       {ROLES.map((r) => <option key={r} value={r}>{t(r)}</option>)}
                     </select>
                   ) : <span className={`badge ${m.role === 'owner' ? 'accent' : ''}`}>{t(m.role)}</span>}
