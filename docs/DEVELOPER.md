@@ -539,6 +539,16 @@ the open "(" (a "(" after a name, ")" or "]"; not in comments or strings), waits
 jedi's first overload, plus a count of overloads with different parameter names (numpy has hundreds that differ only in
 type annotations). Escape, leaving the call, or leaving the editor hides it.
 
+**Platform packages in a project .venv.** The platform Python (`PYTHON_BIN`, `/opt/labx/python`) is itself a
+virtual environment. A `.venv` made from it with `--system-site-packages` only sees the *base* installation's packages,
+not the platform's numpy, pandas or ipykernel. So every project `.venv` gets `_labx_platform.pth` in its
+site-packages, listing the interpreter's package folders (`ComputeService.platformSites`, cached). The project's own
+packages come first. The environment jobs write it right after `-m venv` (`venvCreate`, through the job's
+`LABX_PLATFORM_SITES`), so pip finds those requirements already satisfied. `ComputeService.linkPlatform` writes or
+refreshes it before any run, job, terminal, kernel server, Environment tab or completion request. That fixes venvs
+made earlier, and follows the platform if it moves. It is skipped for a `.venv` made without system packages, or
+with another Python version than the project's.
+
 **Pinned requirements.** With "Update requirements.txt" ticked, the install job runs
 [assets/pin_requirements.py](../backend/assets/pin_requirements.py) in the project's .venv after pip succeeds. It
 passes the script's text in the job's `LABX_PIN_REQUIREMENTS` variable, through `jobs.submit(…, { env })`, which

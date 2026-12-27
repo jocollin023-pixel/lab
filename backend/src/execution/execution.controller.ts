@@ -5,7 +5,7 @@ import * as path from 'path';
 import { AuthUser, CurrentUser } from '../common/auth';
 import { config } from '../config';
 import { CompletionService } from '../compute/completion.service';
-import { ComputeService } from '../compute/compute.service';
+import { ComputeService, PLATFORM_PTH } from '../compute/compute.service';
 import { interpreterFor, interpreters, minorOf, venvVersion } from '../compute/pythons';
 import { Project } from '../entities';
 import { JobsService } from '../jobs/jobs.service';
@@ -64,6 +64,7 @@ export class ExecutionController {
       const abs = path.resolve(dir, body.path.replace(/^\/+/, ''));
       if (abs === dir || abs.startsWith(dir + path.sep)) file = abs;
     }
+    this.compute.linkPlatform(dir, a.project);
     return { dir, target: this.compute.pythonFor(dir, a.project), req: { source, line, column, path: file } };
   }
 
@@ -102,6 +103,7 @@ export class ExecutionController {
     const dir = this.projects.dir(id);
     const files = ['requirements.txt', 'pyproject.toml', 'setup.cfg', 'setup.py', 'environment.yml'].filter((f) => fs.existsSync(path.join(dir, f)));
     const hasVenv = this.compute.hasVenv(dir);
+    this.compute.linkPlatform(dir, a.project);
     const python = this.compute.pythonFor(dir, a.project);
     const run = (args: string[]) => new Promise<string>((resolve) => {
       execFile(python, args, { cwd: dir, timeout: 20_000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => resolve(err ? '' : out));
@@ -138,7 +140,8 @@ export class ExecutionController {
     const py = isWin ? '.venv\\Scripts\\python' : '.venv/bin/python';
     const steps: string[] = [];
     if (recreate && this.compute.hasVenv(dir)) steps.push(isWin ? 'rmdir /s /q .venv' : 'rm -rf .venv');
-    if (recreate || !this.compute.hasVenv(dir)) steps.push(`${shWord(interp.path)} -m venv --system-site-packages .venv`);
+    const link = this.venvCreate(interp.path);
+    if (recreate || !this.compute.hasVenv(dir)) steps.push(...link.steps);
     if (fs.existsSync(path.join(dir, 'requirements.txt'))) steps.push(`${pip} install -r requirements.txt`);
     if (fs.existsSync(path.join(dir, 'pyproject.toml')) || fs.existsSync(path.join(dir, 'setup.cfg')) || fs.existsSync(path.join(dir, 'setup.py'))) {
       if (body?.installProject !== false && (fs.existsSync(path.join(dir, 'setup.py')) || /\[project\]|\[build-system\]/.test(this.read(dir, 'pyproject.toml')) || fs.existsSync(path.join(dir, 'setup.cfg')))) {
@@ -151,7 +154,7 @@ export class ExecutionController {
     const kernel = `${py} -m ipykernel install --prefix .venv --name labx-project --display-name "Python (project .venv)"`;
     // grouped, so the fallback only covers this step: a failure earlier in the chain still fails the job
     steps.push(isWin ? `((${kernel}) || echo ipykernel not available)` : `((${kernel}) || echo "ipykernel not available in the registry - project kernel not registered")`);
-    return this.jobs.submit(cu, { projectId: id, name: interp.id ? `Environment sync (Python ${interp.id})` : 'Environment sync', kind: 'shell', command: steps.join(' && '), timeLimitMin: 60 }, { forceLocal: true });
+    return this.jobs.submit(cu, { projectId: id, name: interp.id ? `Environment sync (Python ${interp.id})` : 'Environment sync', kind: 'shell', command: steps.join(' && '), timeLimitMin: 60 }, { forceLocal: true, env: link.env });
   }
 
   /** pip install packages into the project environment (and optionally record them in requirements.txt) */
@@ -164,7 +167,8 @@ export class ExecutionController {
     if (body.uninstall && pkgs.some((p) => p.toLowerCase() === 'pip')) throw new BadRequestException('pip cannot be uninstalled: the environment needs it');
     const dir = this.projects.dir(id);
     const steps: string[] = [];
-    if (!this.compute.hasVenv(dir)) steps.push(`${shWord(interpreterFor(a.project).path)} -m venv --system-site-packages .venv`);
+    const link = this.venvCreate(interpreterFor(a.project).path);
+    if (!this.compute.hasVenv(dir)) steps.push(...link.steps);
     const quoted = pkgs.map((p) => (isWin ? `"${p}"` : `'${p}'`)).join(' ');
     const venvPy = isWin ? '.venv\\Scripts\\python' : '.venv/bin/python';
     steps.push(body.uninstall ? `${venvPy} -m pip uninstall -y ${quoted}` : `${venvPy} -m pip install ${quoted}`);
@@ -173,7 +177,21 @@ export class ExecutionController {
     const save = !!body.save;
     if (save) steps.push(`${venvPy} -c "import os;exec(os.environ['LABX_PIN_REQUIREMENTS'])" ${body.uninstall ? '--remove ' : ''}requirements.txt ${quoted}`);
     return this.jobs.submit(cu, { projectId: id, name: `${body.uninstall ? 'pip uninstall' : 'pip install'} ${pkgs.join(' ')}`.slice(0, 128), kind: 'shell', command: steps.join(' && '), timeLimitMin: 30 },
-      { forceLocal: true, env: save ? { LABX_PIN_REQUIREMENTS: PIN_SCRIPT } : undefined });
+      { forceLocal: true, env: { ...link.env, ...(save ? { LABX_PIN_REQUIREMENTS: PIN_SCRIPT } : {}) } });
+  }
+
+  /**
+   * Job steps that create the project's .venv and, right away, make the platform's packages visible in it (a .pth
+   * listing the platform Python's package folders, passed in LABX_PLATFORM_SITES; see ComputeService.linkPlatform),
+   * so pip does not install again what the platform already has.
+   */
+  private venvCreate(interpreter: string): { steps: string[]; env: Record<string, string> } {
+    const venvPy = isWin ? '.venv\\Scripts\\python' : '.venv/bin/python';
+    const steps = [`${shWord(interpreter)} -m venv --system-site-packages .venv`];
+    const sites = this.compute.platformSites(interpreter);
+    if (!sites.length) return { steps, env: {} };
+    steps.push(`${venvPy} -c "import os,site;d=[p for p in site.getsitepackages() if p.endswith('-packages')][0];open(os.path.join(d,'${PLATFORM_PTH}'),'w').write(os.environ['LABX_PLATFORM_SITES'])"`);
+    return { steps, env: { LABX_PLATFORM_SITES: sites.join('\n') + '\n' } };
   }
 
   /** The project's Python version, its .venv's version, and whether they differ */
