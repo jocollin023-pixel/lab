@@ -314,6 +314,17 @@ once. jedi labels names behind lazy imports (`numpy.array`) as "module": the wor
 request within 0.3 s and leaves the label off the ones it cannot confirm. jedi analyses code statically; it does not
 run the user's script.
 
+**Signature hint.** Inside a call's parentheses, a hint above the cursor shows the function's parameters, the one
+being typed in bold, and the first paragraph of its docstring. The same extension in `py-complete.ts` scans back for
+the open "(" (a "(" after a name, ")" or "]"; not in comments or strings), waits 150 ms, then calls
+`POST /api/projects/:id/signature` (same body as `complete`). The worker's `signatures` operation answers with
+jedi's first overload, plus a count of overloads with different parameter names (numpy has hundreds that differ only in
+type annotations). Escape, leaving the call, or leaving the editor hides it.
+
+**Plots in notebooks.** Scripts and jobs get `MPLBACKEND=Agg` (no display). The kernel server gets
+`module://matplotlib_inline.backend_inline` (in `workspaces.service.ts`), so `plt.show()` draws the figure under the
+cell. A kernel server started before this change keeps Agg until it is restarted.
+
 [compute/sandbox.ts](../backend/src/compute/sandbox.ts) builds the bubblewrap command line:
 
 - `sandboxArgv(argv, opts)` takes `projectDir` read/write, plus extra `rw` and `ro` paths and `devices` (GPUs).

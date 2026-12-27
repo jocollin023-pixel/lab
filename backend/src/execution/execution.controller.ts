@@ -37,6 +37,18 @@ export class ExecutionController {
    */
   @Post('complete')
   async complete(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const q = await this.codeRequest(cu, id, body);
+    return { items: await this.completion.complete(id, q.dir, q.target, q.req) };
+  }
+
+  /** The signature of the call the cursor is in (same body as complete): parameters, the one being typed, a summary */
+  @Post('signature')
+  async signature(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const q = await this.codeRequest(cu, id, body);
+    return { signature: await this.completion.signature(id, q.dir, q.target, q.req) };
+  }
+
+  private async codeRequest(cu: AuthUser, id: string, body: any) {
     const a = await this.projects.require(cu, id, 'editor');
     const source = typeof body?.source === 'string' ? body.source : '';
     const line = Math.floor(Number(body?.line));
@@ -49,8 +61,7 @@ export class ExecutionController {
       const abs = path.resolve(dir, body.path.replace(/^\/+/, ''));
       if (abs === dir || abs.startsWith(dir + path.sep)) file = abs;
     }
-    const items = await this.completion.complete(id, dir, this.compute.pythonFor(dir, a.project), { source, line, column, path: file });
-    return { items };
+    return { dir, target: this.compute.pythonFor(dir, a.project), req: { source, line, column, path: file } };
   }
 
   /* ------------------------------------------------ interactive script runs */

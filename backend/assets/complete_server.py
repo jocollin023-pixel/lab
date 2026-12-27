@@ -3,9 +3,13 @@
 Usage: python complete_server.py <project_dir> [<target_python>]
 
 Reads one JSON request per line on stdin:
-    {"id": 1, "source": "...", "line": 3, "column": 10, "path": "/proj/main.py"}
+    {"id": 1, "op": "complete", "source": "...", "line": 3, "column": 10, "path": "/proj/main.py"}
 (line counted from 1, column from 0) and writes one JSON answer per line on stdout:
-    {"id": 1, "items": [{"name": "array", "type": "function"}, ...]}
+    op "complete" (the default):  {"id": 1, "items": [{"name": "array", "type": "function"}, ...]}
+    op "signatures" (the call the cursor is in):
+        {"id": 1, "signature": {"name": "f", "params": ["a", "b=2"], "index": 1, "doc": "Add.", "more": 0}}
+        ("signature" is null outside a call; "index" is the parameter being typed, null past the last one;
+        "more" counts the other overloads)
 
 It runs in the platform Python, which has jedi (it comes with ipykernel). <target_python> is the project's
 .venv interpreter (or its chosen Python version): jedi then resolves imports against that interpreter's packages.
@@ -56,6 +60,10 @@ def main():
         try:
             script = jedi.Script(code=str(req.get('source', '')), path=req.get('path') or None,
                                  project=project, environment=environment)
+            if req.get('op') == 'signatures':
+                out.write(json.dumps({'id': rid, 'signature': signature(script, req)}) + '\n')
+                out.flush()
+                continue
             comps = script.complete(int(req.get('line', 1)), int(req.get('column', 0)))
             # in an import statement every candidate is a module: nothing to check
             source_lines = str(req.get('source', '')).split('\n')
@@ -80,6 +88,28 @@ def main():
         except Exception as e:  # a position jedi cannot handle: no suggestions, keep serving
             out.write(json.dumps({'id': rid, 'items': [], 'error': str(e)[:200]}) + '\n')
         out.flush()
+
+
+def signature(script, req):
+    """The signature of the call around the cursor: the first overload, with a count of the others"""
+    sigs = script.get_signatures(int(req.get('line', 1)), int(req.get('column', 0)))
+    if not sigs:
+        return None
+    sig = sigs[0]
+    try:
+        doc = sig.docstring(raw=True)
+    except Exception:
+        doc = ''
+    # the summary: the docstring's first paragraph
+    doc = ' '.join(doc.strip().split('\n\n')[0].split())[:300]
+    return {
+        'name': sig.name,
+        'params': [p.to_string() for p in sig.params][:40],
+        'index': sig.index,
+        'doc': doc,
+        # overloads that differ only in their type annotations (numpy has hundreds) count once
+        'more': len({tuple(p.name for p in g.params) for g in sigs}) - 1,
+    }
 
 
 if __name__ == '__main__':

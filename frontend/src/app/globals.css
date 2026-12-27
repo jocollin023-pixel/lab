@@ -571,3 +571,10 @@ a.list-item:hover { background: var(--bg-hover); text-decoration: none; }
 .suggest { position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 4px); background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,.18)); max-height: 260px; overflow: auto; padding: 4px; }
 .suggest-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .suggest-item.active { background: var(--accent-soft); }
+/* function signature hint above the cursor in Python editors (lib/py-complete.ts) */
+.cm-tooltip.cm-sig { background: var(--bg-elev) !important; color: var(--text) !important; border: 1px solid var(--border-strong) !important; border-radius: var(--radius-sm); box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,.18)); }
+.cm-sig { padding: 6px 10px; max-width: 640px; font-size: 12.5px; }
+.cm-sig-head { font-family: var(--mono, ui-monospace, monospace); white-space: pre-wrap; word-break: break-word; }
+.cm-sig-active { font-weight: 700; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.cm-sig-more { margin-left: 8px; font-family: inherit; font-size: 11px; color: var(--text-2); border: 1px solid var(--border); border-radius: 8px; padding: 0 5px; }
+.cm-sig-doc { margin-top: 4px; color: var(--text-2); font-size: 12px; line-height: 1.45; }

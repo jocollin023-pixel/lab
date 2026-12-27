@@ -8,12 +8,14 @@ import { sandboxArgv, userEnv } from './sandbox';
 export const COMPLETE_SCRIPT = path.resolve(__dirname, '..', '..', 'assets', 'complete_server.py');
 
 export interface CompletionItem { name: string; type: string }
+export interface Signature { name: string; params: string[]; index: number | null; doc: string; more: number }
+type CodeRequest = { source: string; line: number; column: number; path?: string };
 
 interface Worker {
   key: string;
   child: ChildProcess;
   buf: string;
-  pending: Map<number, (items: CompletionItem[]) => void>;
+  pending: Map<number, (reply: any) => void>;
   lastUsed: number;
 }
 
@@ -43,15 +45,28 @@ export class CompletionService implements OnModuleDestroy {
     for (const id of [...this.workers.keys()]) this.stop(id);
   }
 
-  async complete(projectId: string, projectDir: string, target: string, req: { source: string; line: number; column: number; path?: string }): Promise<CompletionItem[]> {
-    if (req.source.length > MAX_SOURCE) return [];
+  /** Names that can follow the cursor */
+  async complete(projectId: string, projectDir: string, target: string, req: CodeRequest): Promise<CompletionItem[]> {
+    const r = await this.ask(projectId, projectDir, target, 'complete', req);
+    return Array.isArray(r?.items) ? r.items : [];
+  }
+
+  /** The signature of the call the cursor is in, or null */
+  async signature(projectId: string, projectDir: string, target: string, req: CodeRequest): Promise<Signature | null> {
+    const r = await this.ask(projectId, projectDir, target, 'signatures', req);
+    return r?.signature ?? null;
+  }
+
+  /** One request to the project's worker; null when it does not answer in time or has died */
+  private ask(projectId: string, projectDir: string, target: string, op: string, req: CodeRequest): Promise<any> {
+    if (req.source.length > MAX_SOURCE) return Promise.resolve(null);
     const w = this.worker(projectId, projectDir, target);
     w.lastUsed = Date.now();
     const id = ++this.seq;
-    return new Promise<CompletionItem[]>((resolve) => {
-      const timer = setTimeout(() => { w.pending.delete(id); resolve([]); }, TIMEOUT_MS);
-      w.pending.set(id, (items) => { clearTimeout(timer); resolve(items); });
-      w.child.stdin!.write(JSON.stringify({ id, source: req.source, line: req.line, column: req.column, path: req.path }) + '\n');
+    return new Promise<any>((resolve) => {
+      const timer = setTimeout(() => { w.pending.delete(id); resolve(null); }, TIMEOUT_MS);
+      w.pending.set(id, (reply) => { clearTimeout(timer); resolve(reply); });
+      w.child.stdin!.write(JSON.stringify({ id, op, source: req.source, line: req.line, column: req.column, path: req.path }) + '\n');
     });
   }
 
@@ -79,7 +94,7 @@ export class CompletionService implements OnModuleDestroy {
         try {
           const msg = JSON.parse(line);
           const done = w.pending.get(msg.id);
-          if (done) { w.pending.delete(msg.id); done(Array.isArray(msg.items) ? msg.items : []); }
+          if (done) { w.pending.delete(msg.id); done(msg); }
         } catch { /* not a reply */ }
       }
     });
@@ -87,7 +102,7 @@ export class CompletionService implements OnModuleDestroy {
     child.stderr!.on('data', (d) => { err = (err + d).slice(-2000); });
     child.stdin!.on('error', () => undefined);
     const finish = () => {
-      for (const done of w.pending.values()) done([]);
+      for (const done of w.pending.values()) done(null);
       w.pending.clear();
       if (this.workers.get(projectId) === w) this.workers.delete(projectId);
     };
