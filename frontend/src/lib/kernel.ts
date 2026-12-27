@@ -24,15 +24,20 @@ export interface KernelMessage {
   channel: string;
 }
 
-export interface KernelSpec { name: string; display_name: string; language: string }
+export interface KernelSpec {
+  name: string;
+  display_name: string;
+  language: string;
+}
 
 const uuid = () =>
-  (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-    });
+        const r = (Math.random() * 16) | 0;
+
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+      });
 
 export class KernelClient {
   readonly base: string;
@@ -48,19 +53,26 @@ export class KernelClient {
   private pending = new Map<string, ExecHandlers>();
   private listeners = new Set<(s: KernelStatus) => void>();
 
-  constructor(readonly workspaceId: string, readonly path: string) {
+  constructor(
+    readonly workspaceId: string,
+    readonly path: string,
+  ) {
     this.base = `/jupyter/${workspaceId}`;
   }
 
   onStatus(fn: (s: KernelStatus) => void) {
     this.listeners.add(fn);
-    return () => { this.listeners.delete(fn); };
+
+    return () => {
+      this.listeners.delete(fn);
+    };
   }
 
   private setStatus(s: KernelStatus) {
     if (this.status === s) return;
+
     this.status = s;
-    this.listeners.forEach((fn) => fn(s));
+    this.listeners.forEach((listener) => listener(s));
   }
 
   private async rest<T = any>(p: string, init: RequestInit = {}): Promise<T> {
@@ -69,19 +81,32 @@ export class KernelClient {
       ...init,
       headers: { 'Content-Type': 'application/json', ...(init.headers || {}) },
     });
+
     if (!r.ok) {
       let msg = r.statusText;
-      try { msg = (await r.json()).message || msg; } catch { try { msg = await r.text(); } catch {} }
+
+      try {
+        msg = (await r.json()).message || msg;
+      } catch {
+        try {
+          msg = await r.text();
+        } catch {}
+      }
+
       throw new Error(msg || `HTTP ${r.status}`);
     }
+
     return (r.status === 204 ? null : r.json()) as T;
   }
 
   async kernelSpecs(): Promise<{ default: string; specs: KernelSpec[] }> {
     const r = await this.rest<any>('/api/kernelspecs');
     const specs = Object.values(r.kernelspecs || {}).map((k: any) => ({
-      name: k.name, display_name: k.spec?.display_name || k.name, language: k.spec?.language || '',
+      name: k.name,
+      display_name: k.spec?.display_name || k.name,
+      language: k.spec?.language || '',
     }));
+
     return { default: r.default, specs };
   }
 
@@ -89,17 +114,29 @@ export class KernelClient {
   async start(kernelName?: string) {
     this.disposed = false;
     this.setStatus('connecting');
+
     const sessions = await this.rest<any[]>('/api/sessions');
-    let s = sessions.find((x) => x.path === this.path);
+    let s = sessions.find((session) => session.path === this.path);
+
     if (s && kernelName && s.kernel?.name !== kernelName) {
-      s = await this.rest('/api/sessions/' + s.id, { method: 'PATCH', body: JSON.stringify({ kernel: { name: kernelName } }) });
+      s = await this.rest('/api/sessions/' + s.id, {
+        method: 'PATCH',
+        body: JSON.stringify({ kernel: { name: kernelName } }),
+      });
     }
+
     if (!s) {
       s = await this.rest('/api/sessions', {
         method: 'POST',
-        body: JSON.stringify({ path: this.path, name: this.path.split('/').pop(), type: 'notebook', kernel: { name: kernelName || 'python3' } }),
+        body: JSON.stringify({
+          path: this.path,
+          name: this.path.split('/').pop(),
+          type: 'notebook',
+          kernel: { name: kernelName || 'python3' },
+        }),
       });
     }
+
     this.sessionId = s.id;
     this.kernelId = s.kernel.id;
     this.kernelName = s.kernel.name;
@@ -120,29 +157,50 @@ export class KernelClient {
   private connect() {
     clearTimeout(this.reconnectTimer);
     this.ws?.close();
+
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${location.host}${this.base}/api/kernels/${this.kernelId}/channels?session_id=${this.clientSession}`);
+    const ws = new WebSocket(
+      `${proto}://${location.host}${this.base}/api/kernels/${this.kernelId}/channels?session_id=${this.clientSession}`,
+    );
+
     this.ws = ws;
+
     ws.onopen = () => {
       this.failures = 0;
       // Ask for the current state; the reply's status message updates the indicator
       this.send('shell', 'kernel_info_request', {});
     };
+
     ws.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
+
       let msg: KernelMessage;
-      try { msg = JSON.parse(ev.data); } catch { return; }
+
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+
       this.handle(msg);
     };
+
     ws.onclose = () => {
       if (this.ws !== ws) return;
+
       this.ws = null;
       this.dropPending();
+
       if (this.disposed) return;
+
       this.setStatus('disconnected');
+
       // The connection dropped (network, proxy restart): retry a few times, then give up
       // (the workspace was probably stopped; the editor offers to start it again)
-      if (++this.failures <= 5) this.reconnectTimer = setTimeout(() => { if (!this.disposed) this.connect(); }, 1000 * this.failures);
+      if (++this.failures <= 5)
+        this.reconnectTimer = setTimeout(() => {
+          if (!this.disposed) this.connect();
+        }, 1000 * this.failures);
     };
   }
 
@@ -150,19 +208,27 @@ export class KernelClient {
     const parent = msg.parent_header?.msg_id;
     const h = parent ? this.pending.get(parent) : undefined;
     const type = msg.header.msg_type;
+
     if (msg.channel === 'iopub') {
       if (type === 'status') {
         const st = msg.content.execution_state as string;
-        if (st === 'busy' || st === 'idle' || st === 'starting' || st === 'restarting' || st === 'dead') this.setStatus(st as KernelStatus);
+
+        if (st === 'busy' || st === 'idle' || st === 'starting' || st === 'restarting' || st === 'dead')
+          this.setStatus(st as KernelStatus);
+
         if (st === 'idle' && h && parent) {
           this.pending.delete(parent);
           h.onDone?.(false);
         }
+
         return;
       }
+
       h?.onIOPub?.(msg);
     } else if (msg.channel === 'shell') {
-      if (type === 'kernel_info_reply' && ['connecting', 'starting', 'restarting'].includes(this.status)) this.setStatus('idle');
+      if (type === 'kernel_info_reply' && ['connecting', 'starting', 'restarting'].includes(this.status))
+        this.setStatus('idle');
+
       h?.onReply?.(msg);
     } else if (msg.channel === 'stdin' && type === 'input_request') {
       h?.onInput?.(msg.content.prompt || '', !!msg.content.password);
@@ -171,19 +237,38 @@ export class KernelClient {
 
   private dropPending() {
     const handlers = [...this.pending.values()];
+
     this.pending.clear();
-    handlers.forEach((h) => h.onDone?.(true));
+    handlers.forEach((handler) => handler.onDone?.(true));
   }
 
   private send(channel: string, msgType: string, content: any, handlers?: ExecHandlers) {
     const msgId = uuid();
+
     if (handlers) this.pending.set(msgId, handlers);
+
     const msg = {
-      header: { msg_id: msgId, msg_type: msgType, username: 'labx', session: this.clientSession, date: new Date().toISOString(), version: '5.3' },
-      parent_header: {}, metadata: {}, content, channel, buffers: [],
+      header: {
+        msg_id: msgId,
+        msg_type: msgType,
+        username: 'labx',
+        session: this.clientSession,
+        date: new Date().toISOString(),
+        version: '5.3',
+      },
+      parent_header: {},
+      metadata: {},
+      content,
+      channel,
+      buffers: [],
     };
+
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-    else if (handlers) { this.pending.delete(msgId); handlers.onDone?.(true); }
+    else if (handlers) {
+      this.pending.delete(msgId);
+      handlers.onDone?.(true);
+    }
+
     return msgId;
   }
 
@@ -192,9 +277,19 @@ export class KernelClient {
   }
 
   execute(code: string, handlers: ExecHandlers) {
-    return this.send('shell', 'execute_request', {
-      code, silent: false, store_history: true, user_expressions: {}, allow_stdin: true, stop_on_error: true,
-    }, handlers);
+    return this.send(
+      'shell',
+      'execute_request',
+      {
+        code,
+        silent: false,
+        store_history: true,
+        user_expressions: {},
+        allow_stdin: true,
+        stop_on_error: true,
+      },
+      handlers,
+    );
   }
 
   inputReply(value: string) {
@@ -221,7 +316,9 @@ export class KernelClient {
   /** Stop the kernel of this notebook */
   async shutdown() {
     this.dispose();
+
     if (this.sessionId) await this.rest('/api/sessions/' + this.sessionId, { method: 'DELETE' }).catch(() => undefined);
+
     this.setStatus('disconnected');
   }
 
@@ -229,7 +326,9 @@ export class KernelClient {
   dispose() {
     this.disposed = true;
     clearTimeout(this.reconnectTimer);
+
     const ws = this.ws;
+
     this.ws = null;
     ws?.close();
     this.dropPending();

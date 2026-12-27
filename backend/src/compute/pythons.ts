@@ -27,49 +27,81 @@ let cache: Interpreter[] | null = null;
 function probe(bin: string): { version: string } | { error: string } {
   try {
     const out = execFileSync(bin, ['-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3])'], {
-      encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      encoding: 'utf8',
+      timeout: 15_000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     }).trim();
+
     if (!/^\d+\.\d+\.\d+$/.test(out)) return { error: `unexpected output: ${out.slice(0, 80)}` };
+
     return { version: out };
   } catch (e: any) {
-    return { error: String(e?.code === 'ENOENT' ? 'not found' : e?.message || e).split('\n')[0].slice(0, 200) };
+    return {
+      error: String(e?.code === 'ENOENT' ? 'not found' : e?.message || e)
+        .split('\n')[0]
+        .slice(0, 200),
+    };
   }
 }
 
 /** Configured interpreters, the default first. Detected once; `refresh` detects again. */
 export function interpreters(refresh = false): Interpreter[] {
   if (cache && !refresh) return cache;
-  const extra = (config.compute.pythonVersions || '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+
+  const extra = (config.compute.pythonVersions || '')
+    .split(/[,;\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   const out: Interpreter[] = [];
   const seen = new Set<string>();
+
   [config.compute.python, ...extra].forEach((bin, i) => {
     const r = probe(bin);
+
     if ('error' in r) {
       out.push({ id: '', version: '', path: bin, default: i === 0, available: false, error: r.error });
+
       return;
     }
+
     const id = r.version.split('.').slice(0, 2).join('.');
+
     if (seen.has(id)) return; // one interpreter per minor version: the first listed wins
+
     seen.add(id);
     out.push({ id, version: r.version, path: bin, default: i === 0, available: true });
   });
   cache = out;
+
   return out;
 }
 
 export function defaultInterpreter(): Interpreter {
   const all = interpreters();
-  return all.find((p) => p.default && p.available) || all.find((p) => p.available)
-    || { id: '', version: '', path: config.compute.python, default: true, available: false };
+
+  return (
+    all.find((p) => p.default && p.available) ||
+    all.find((p) => p.available) || {
+      id: '',
+      version: '',
+      path: config.compute.python,
+      default: true,
+      available: false,
+    }
+  );
 }
 
 /** The interpreter of a project: its chosen version if this server has it, else the default */
 export function interpreterFor(project: { pythonVersion?: string | null } | null | undefined): Interpreter {
   const want = project?.pythonVersion;
+
   if (want) {
     const p = interpreters().find((x) => x.available && x.id === want);
+
     if (p) return p;
   }
+
   return defaultInterpreter();
 }
 
@@ -82,8 +114,11 @@ export function venvVersion(venvDir: string): string {
   try {
     const cfg = fs.readFileSync(path.join(venvDir, 'pyvenv.cfg'), 'utf8');
     const m = cfg.match(/^\s*(?:version|version_info)\s*=\s*(\d+\.\d+(?:\.\d+)?)/m);
+
     return m ? m[1] : '';
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 }
 
 export const minorOf = (v: string) => v.split('.').slice(0, 2).join('.');

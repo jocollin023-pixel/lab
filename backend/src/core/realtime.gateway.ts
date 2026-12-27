@@ -19,7 +19,10 @@ export class RealtimeGateway implements OnGatewayConnection {
     RealtimeGateway.authorizers.set(prefix, fn);
   }
 
-  constructor(private auth: AuthService, bus: EventBus) {
+  constructor(
+    private auth: AuthService,
+    bus: EventBus,
+  ) {
     bus.on('notification', ({ userId, notification }) => {
       this.server?.to('user:' + userId).emit('notification', notification);
     });
@@ -31,20 +34,29 @@ export class RealtimeGateway implements OnGatewayConnection {
   handleConnection(client: Socket) {
     // Register handlers at once (an event that arrives before its handler exists is dropped) and let them
     // wait for the authentication.
-    const authed = this.auth.resolve(client.handshake.headers as any).catch(() => null).then((user) => {
-      client.data.user = user;
-      if (user) client.join('user:' + user.id);
-      return user;
-    });
+    const authed = this.auth
+      .resolve(client.handshake.headers as any)
+      .catch(() => null)
+      .then((user) => {
+        client.data.user = user;
+
+        if (user) client.join('user:' + user.id);
+
+        return user;
+      });
 
     client.on('subscribe', async (topic: string, ack?: (ok: boolean) => void) => {
       const user = await authed;
       const [prefix, id] = String(topic).split(':');
       const fn = RealtimeGateway.authorizers.get(prefix);
       const ok = !!fn && !!id && (await fn(user?.id ?? null, id).catch(() => false));
+
       if (ok) client.join(topic);
+
       ack?.(ok);
     });
-    client.on('unsubscribe', (topic: string) => { authed.then(() => client.leave(String(topic))); });
+    client.on('unsubscribe', (topic: string) => {
+      authed.then(() => client.leave(String(topic)));
+    });
   }
 }

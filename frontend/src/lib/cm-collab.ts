@@ -14,6 +14,7 @@ export const sharedTextExtensions = [
   EditorState.lineSeparator.of('\n'),
   // the default special-character set without "\r" (\u000d)
   highlightSpecialChars({
-    specialChars: /[\u0000-\u0008\u000a-\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028\u2029\u202d\u202e\u2066\u2067\u2069\ufeff\ufff9-\ufffc]/g,
+    specialChars:
+      /[\u0000-\u0008\u000a-\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028\u2029\u202d\u202e\u2066\u2067\u2069\ufeff\ufff9-\ufffc]/g,
   }),
 ];

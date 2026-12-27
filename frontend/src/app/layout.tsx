@@ -5,7 +5,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'LabX',
-  description: 'LabX: Create Amazing Things Together. Collaborative Python development and scientific computing platform',
+  description:
+    'LabX: Create Amazing Things Together. Collaborative Python development and scientific computing platform',
   icons: { icon: '/favicon.svg' },
 };
 

@@ -1,9 +1,10 @@
 'use client';
+
 import { CheckCircle2, MessagesSquare, Pin, Plus, Lock, ThumbsUp } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
-import { Empty, LoadingPage, Pager } from '@/components/ui';
+import { Card, Empty, LoadingPage, Pager } from '@/components/ui';
 import { api, q } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
 import { ago } from '@/lib/format';
@@ -23,85 +24,189 @@ function Forum() {
   const [data, setData] = useState<any>(null);
 
   useEffect(() => {
-    api.get('/forum/categories').then(setCats).catch(() => undefined);
-    api.get('/forum/tags').then(setTags).catch(() => undefined);
+    api
+      .get('/forum/categories')
+      .then(setCats)
+      .catch(() => undefined);
+    api
+      .get('/forum/tags')
+      .then(setTags)
+      .catch(() => undefined);
   }, []);
   useEffect(() => {
     setData(null);
-    api.get('/forum/posts' + q({ category, tag, sort, q: submitted, page })).then(setData).catch(() => setData({ items: [], total: 0 }));
+    api
+      .get('/forum/posts' + q({ category, tag, sort, q: submitted, page }))
+      .then(setData)
+      .catch(() => setData({ items: [], total: 0 }));
   }, [category, tag, sort, submitted, page]);
 
   const catName = (c: any) => (lang === 'ru' ? c.nameRu : c.nameEn);
   const current = cats.find((c) => c.slug === category);
-  const nav = (p: Record<string, string>) => { setPage(1); router.push('/forum' + q({ category, tag, ...p })); };
+
+  const nav = (p: Record<string, string>) => {
+    setPage(1);
+    router.push('/forum' + q({ category, tag, ...p }));
+  };
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1 className="slogan">{t('Create amazing things together')}</h1>
-          <div className="sub">{current ? <><b>{catName(current)}</b> · {lang === 'ru' ? current.descriptionRu : current.descriptionEn}</> : t('Ask questions, share knowledge and discuss technical results')}</div>
+          <div className="sub">
+            {current ? (
+              <>
+                <b>{catName(current)}</b> · {lang === 'ru' ? current.descriptionRu : current.descriptionEn}
+              </>
+            ) : (
+              t('Ask questions, share knowledge and discuss technical results')
+            )}
+          </div>
         </div>
-        <div className="actions">{user && <Link href={`/forum/new${category ? `?category=${category}` : ''}`} className="btn primary"><Plus size={16} /> {t('New discussion')}</Link>}</div>
+        <div className="actions">
+          {user && (
+            <Link href={`/forum/new${category ? `?category=${category}` : ''}`} className="btn primary">
+              <Plus size={16} /> {t('New discussion')}
+            </Link>
+          )}
+        </div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: '1fr 280px', alignItems: 'start' }}>
         <div className="card">
           <div className="card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div className="seg">
-              {[['activity', t('Active')], ['new', t('Newest')], ['top', t('Top')], ['unanswered', t('Unanswered')]].map(([v, l]) => (
-                <button key={v} className={sort === v ? 'active' : ''} onClick={() => { setSort(v); setPage(1); }}>{l}</button>
+              {[
+                ['activity', t('Active')],
+                ['new', t('Newest')],
+                ['top', t('Top')],
+                ['unanswered', t('Unanswered')],
+              ].map(([v, l]) => (
+                <button
+                  key={v}
+                  className={sort === v ? 'active' : ''}
+                  onClick={() => {
+                    setSort(v);
+                    setPage(1);
+                  }}
+                >
+                  {l}
+                </button>
               ))}
             </div>
-            {tag && <span className="tag">#{tag} <a onClick={() => nav({ tag: '' })} style={{ cursor: 'pointer' }}>×</a></span>}
-            <form className="row" style={{ marginLeft: 'auto' }} onSubmit={(e) => { e.preventDefault(); setPage(1); setSubmitted(query); }}>
-              <input placeholder={t('Search discussions…')} value={query} onChange={(e) => setQuery(e.target.value)} style={{ width: 220, height: 30 }} />
+            {tag && (
+              <span className="tag">
+                #{tag}{' '}
+                <a onClick={() => nav({ tag: '' })} style={{ cursor: 'pointer' }}>
+                  ×
+                </a>
+              </span>
+            )}
+            <form
+              className="row"
+              style={{ marginLeft: 'auto' }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPage(1);
+                setSubmitted(query);
+              }}
+            >
+              <input
+                placeholder={t('Search discussions…')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                style={{ width: 220, height: 30 }}
+              />
             </form>
           </div>
-          {!data ? <LoadingPage /> : data.items.length ? (
+          {!data ? (
+            <LoadingPage />
+          ) : data.items.length ? (
             <>
-              {data.items.map((p: any) => (
-                <div key={p.id} className="post-row">
-                  <div className="num" title={t('Like')}><b>{Math.max(0, p.score)}</b><ThumbsUp size={12} /></div>
-                  <div className={`num ${p.acceptedReplyId ? 'answered' : ''}`}><b>{p.replyCount}</b>{p.acceptedReplyId ? <CheckCircle2 size={11} /> : null} {t('replies')}</div>
+              {data.items.map((item: any) => (
+                <div key={item.id} className="post-row">
+                  <div className="num" title={t('Like')}>
+                    <b>{Math.max(0, item.score)}</b>
+                    <ThumbsUp size={12} />
+                  </div>
+                  <div className={`num ${item.acceptedReplyId ? 'answered' : ''}`}>
+                    <b>{item.replyCount}</b>
+                    {item.acceptedReplyId ? <CheckCircle2 size={11} /> : null} {t('replies')}
+                  </div>
                   <div style={{ minWidth: 0 }}>
-                    <Link href={`/forum/${p.id}`} className="title">
-                      {p.pinned && <Pin size={13} style={{ marginRight: 4 }} />}{p.locked && <Lock size={13} style={{ marginRight: 4 }} />}{p.title}
+                    <Link href={`/forum/${item.id}`} className="title">
+                      {item.pinned && <Pin size={13} style={{ marginRight: 4 }} />}
+                      {item.locked && <Lock size={13} style={{ marginRight: 4 }} />}
+                      {item.title}
                     </Link>
-                    <div className="excerpt">{p.body}</div>
+                    <div className="excerpt">{item.body}</div>
                     <div className="row wrap small muted" style={{ gap: 6 }}>
-                      <span className="badge">{catName(p.category)}</span>
-                      {p.tags.map((tg: string) => <a key={tg} className="tag" onClick={() => nav({ tag: tg })} style={{ cursor: 'pointer' }}>{tg}</a>)}
+                      <span className="badge">{catName(item.category)}</span>
+                      {item.tags.map((tg: string) => (
+                        <a key={tg} className="tag" onClick={() => nav({ tag: tg })} style={{ cursor: 'pointer' }}>
+                          {tg}
+                        </a>
+                      ))}
                       <span className="grow" />
-                      <Link href={`/u/${p.author.username}`}>{p.author.username}</Link> · {ago(p.lastActivityAt, lang)}
+                      <Link href={`/u/${item.author.username}`}>{item.author.username}</Link> ·{' '}
+                      {ago(item.lastActivityAt, lang)}
                     </div>
                   </div>
                 </div>
               ))}
-              <Pager page={page} total={data.total} pageSize={data.pageSize} onPage={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+              <Pager
+                page={page}
+                total={data.total}
+                pageSize={data.pageSize}
+                onPage={(p) => {
+                  setPage(p);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
             </>
-          ) : <Empty icon={<MessagesSquare size={36} />} title={t('No discussions yet')} />}
+          ) : (
+            <Empty icon={<MessagesSquare size={36} />} title={t('No discussions yet')} />
+          )}
         </div>
 
         <div className="col">
-          <div className="card">
-            <div className="card-head"><h3>{t('Categories')}</h3></div>
+          <Card title={t('Categories')}>
             <div className="list">
-              <a className="list-item" style={{ cursor: 'pointer', fontWeight: !category ? 600 : 400 }} onClick={() => nav({ category: '' })}><span className="grow">{t('All categories')}</span></a>
+              <a
+                className="list-item"
+                style={{ cursor: 'pointer', fontWeight: !category ? 600 : 400 }}
+                onClick={() => nav({ category: '' })}
+              >
+                <span className="grow">{t('All categories')}</span>
+              </a>
               {cats.map((c) => (
-                <a key={c.id} className="list-item" style={{ cursor: 'pointer', fontWeight: category === c.slug ? 600 : 400, background: category === c.slug ? 'var(--bg-active)' : undefined }} onClick={() => nav({ category: c.slug })}>
-                  <span className="grow small">{catName(c)}</span><span className="badge">{c.postCount}</span>
+                <a
+                  key={c.id}
+                  className="list-item"
+                  style={{
+                    cursor: 'pointer',
+                    fontWeight: category === c.slug ? 600 : 400,
+                    background: category === c.slug ? 'var(--bg-active)' : undefined,
+                  }}
+                  onClick={() => nav({ category: c.slug })}
+                >
+                  <span className="grow small">{catName(c)}</span>
+                  <span className="badge">{c.postCount}</span>
                 </a>
               ))}
             </div>
-          </div>
+          </Card>
           {tags.length > 0 && (
-            <div className="card">
-              <div className="card-head"><h3>{t('Popular tags')}</h3></div>
+            <Card title={t('Popular tags')}>
               <div className="card-body row wrap" style={{ gap: 6 }}>
-                {tags.map((tg) => <a key={tg.name} className="tag" onClick={() => nav({ tag: tg.name })} style={{ cursor: 'pointer' }}>{tg.name} <span className="muted">{tg.count}</span></a>)}
+                {tags.map((tg) => (
+                  <a key={tg.name} className="tag" onClick={() => nav({ tag: tg.name })} style={{ cursor: 'pointer' }}>
+                    {tg.name} <span className="muted">{tg.count}</span>
+                  </a>
+                ))}
               </div>
-            </div>
+            </Card>
           )}
         </div>
       </div>
@@ -110,5 +215,9 @@ function Forum() {
 }
 
 export default function ForumPage() {
-  return <Suspense><Forum /></Suspense>;
+  return (
+    <Suspense>
+      <Forum />
+    </Suspense>
+  );
 }

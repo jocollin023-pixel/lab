@@ -1,15 +1,27 @@
 'use client';
+
 import { Cpu, Plus, RotateCcw, Square } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, q } from '@/lib/api';
+import { useApi } from '@/lib/use-api';
 import { useAction, useApp } from '@/lib/app-context';
 import { ago, duration, stripAnsi } from '@/lib/format';
 import { subscribe } from '@/lib/socket';
-import { Empty, Modal, StatusBadge } from '../ui';
+import { Alert, Card, Empty, Modal, StatusBadge } from '@/components/ui';
 
-export function SubmitJobModal({ projectId, initialCommand = '', onClose, onSubmitted }: { projectId?: string; initialCommand?: string; onClose: () => void; onSubmitted?: (j: any) => void }) {
+export function SubmitJobModal({
+  projectId,
+  initialCommand = '',
+  onClose,
+  onSubmitted,
+}: {
+  projectId?: string;
+  initialCommand?: string;
+  onClose: () => void;
+  onSubmitted?: (j: any) => void;
+}) {
   const { t } = useApp();
   const act = useAction();
   const router = useRouter();
@@ -17,55 +29,173 @@ export function SubmitJobModal({ projectId, initialCommand = '', onClose, onSubm
   const [quota, setQuota] = useState<any>(null);
   const [projects, setProjects] = useState<any[]>([]);
   const [scripts, setScripts] = useState<string[]>([]);
-  const [f, setF] = useState({ projectId: projectId || '', name: '', kind: 'python', command: initialCommand, cpu: 1, memoryMb: 1024, gpus: 0, timeLimitMin: 60, partition: '' });
+  const [f, setF] = useState({
+    projectId: projectId || '',
+    name: '',
+    kind: 'python',
+    command: initialCommand,
+    cpu: 1,
+    memoryMb: 1024,
+    gpus: 0,
+    timeLimitMin: 60,
+    partition: '',
+  });
 
   useEffect(() => {
-    api.get('/jobs/config').then(setCfg).catch(() => undefined);
-    api.get('/me/quota').then((qq) => { setQuota(qq); setF((x) => ({ ...x, cpu: Math.min(x.cpu, qq.cpu), memoryMb: Math.min(x.memoryMb, qq.memoryMb), timeLimitMin: Math.min(x.timeLimitMin, qq.jobTimeLimitMin) })); }).catch(() => undefined);
-    if (!projectId) api.get('/projects').then((ps) => { setProjects(ps); if (ps[0]) setF((x) => ({ ...x, projectId: x.projectId || ps[0].id })); }).catch(() => undefined);
+    api
+      .get('/jobs/config')
+      .then(setCfg)
+      .catch(() => undefined);
+    api
+      .get('/me/quota')
+      .then((qq) => {
+        setQuota(qq);
+        setF((x) => ({
+          ...x,
+          cpu: Math.min(x.cpu, qq.cpu),
+          memoryMb: Math.min(x.memoryMb, qq.memoryMb),
+          timeLimitMin: Math.min(x.timeLimitMin, qq.jobTimeLimitMin),
+        }));
+      })
+      .catch(() => undefined);
+
+    if (!projectId)
+      api
+        .get('/projects')
+        .then((ps) => {
+          setProjects(ps);
+
+          if (ps[0]) setF((x) => ({ ...x, projectId: x.projectId || ps[0].id }));
+        })
+        .catch(() => undefined);
   }, [projectId]);
   useEffect(() => {
-    if (f.projectId) api.get(`/projects/${f.projectId}/files/all`).then((all: string[]) => setScripts(all.filter((p) => p.endsWith('.py')))).catch(() => setScripts([]));
+    if (f.projectId)
+      api
+        .get(`/projects/${f.projectId}/files/all`)
+        .then((all: string[]) => setScripts(all.filter((p) => p.endsWith('.py'))))
+        .catch(() => setScripts([]));
   }, [f.projectId]);
 
   const submit = async () => {
-    const j = await act(() => api.post('/jobs', { ...f, partition: f.partition || undefined }), t('Job submitted'));
-    if (j) {
+    const result = await act(
+      () => api.post('/jobs', { ...f, partition: f.partition || undefined }),
+      t('Job submitted'),
+    );
+
+    if (result) {
       onClose();
-      onSubmitted ? onSubmitted(j) : router.push(`/jobs/${j.id}`);
+      onSubmitted ? onSubmitted(result) : router.push(`/jobs/${result.id}`);
     }
   };
 
   return (
-    <Modal title={t('Submit batch job')} onClose={onClose} footer={<><button className="btn" onClick={onClose}>{t('Cancel')}</button><button className="btn primary" disabled={!f.command.trim() || !f.projectId} onClick={submit}>{t('Submit')}</button></>}>
-      <div className="alert info small">{t('Batch jobs run independently of your browser and workspace. You will be notified when they finish.')} ({t('Scheduler')}: <b>{cfg.provider}</b>)</div>
+    <Modal
+      title={t('Submit batch job')}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button className="btn primary" disabled={!f.command.trim() || !f.projectId} onClick={submit}>
+            {t('Submit')}
+          </button>
+        </>
+      }
+    >
+      <Alert kind="info" className="small">
+        {t('Batch jobs run independently of your browser and workspace. You will be notified when they finish.')} (
+        {t('Scheduler')}: <b>{cfg.provider}</b>)
+      </Alert>
       {!projectId && (
         <div className="field">
           <label>{t('Project')}</label>
           <select value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
           </select>
         </div>
       )}
       <div className="field">
         <div className="seg mb">
-          <button className={f.kind === 'python' ? 'active' : ''} onClick={() => setF({ ...f, kind: 'python' })}>{t('Python script')}</button>
-          <button className={f.kind === 'shell' ? 'active' : ''} onClick={() => setF({ ...f, kind: 'shell' })}>{t('Shell command')}</button>
+          <button className={f.kind === 'python' ? 'active' : ''} onClick={() => setF({ ...f, kind: 'python' })}>
+            {t('Python script')}
+          </button>
+          <button className={f.kind === 'shell' ? 'active' : ''} onClick={() => setF({ ...f, kind: 'shell' })}>
+            {t('Shell command')}
+          </button>
         </div>
         <label>{f.kind === 'python' ? t('Script and arguments') : t('Command')}</label>
-        <input className="mono" list="job-scripts" value={f.command} onChange={(e) => setF({ ...f, command: e.target.value })} placeholder={f.kind === 'python' ? 'simulate.py --steps 100000' : 'python -m mypkg.train && echo done'} />
-        <datalist id="job-scripts">{scripts.map((s) => <option key={s} value={s} />)}</datalist>
+        <input
+          className="mono"
+          list="job-scripts"
+          value={f.command}
+          onChange={(e) => setF({ ...f, command: e.target.value })}
+          placeholder={f.kind === 'python' ? 'simulate.py --steps 100000' : 'python -m mypkg.train && echo done'}
+        />
+        <datalist id="job-scripts">
+          {scripts.map((script) => (
+            <option key={script} value={script} />
+          ))}
+        </datalist>
         <div className="hint">{t('Runs in the project directory with the project’s virtual environment, if any.')}</div>
       </div>
-      <div className="field"><label>{t('Job name')}</label><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t('optional')} /></div>
+      <div className="field">
+        <label>{t('Job name')}</label>
+        <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t('optional')} />
+      </div>
       <div className="grid c3">
-        <div className="field"><label>{t('CPUs')}</label><input type="number" min={0.25} step={0.25} max={quota?.cpu} value={f.cpu} onChange={(e) => setF({ ...f, cpu: Number(e.target.value) })} /><div className="hint">{t('max {n}', { n: quota?.cpu ?? '—' })}</div></div>
-        <div className="field"><label>{t('Memory (MB)')}</label><input type="number" min={256} step={256} max={quota?.memoryMb} value={f.memoryMb} onChange={(e) => setF({ ...f, memoryMb: Number(e.target.value) })} /><div className="hint">{t('max {n}', { n: quota?.memoryMb ?? '—' })}</div></div>
-        <div className="field"><label>{t('Time limit (min)')}</label><input type="number" min={1} max={quota?.jobTimeLimitMin} value={f.timeLimitMin} onChange={(e) => setF({ ...f, timeLimitMin: Number(e.target.value) })} /><div className="hint">{t('max {n}', { n: quota?.jobTimeLimitMin ?? '—' })}</div></div>
+        <div className="field">
+          <label>{t('CPUs')}</label>
+          <input
+            type="number"
+            min={0.25}
+            step={0.25}
+            max={quota?.cpu}
+            value={f.cpu}
+            onChange={(e) => setF({ ...f, cpu: Number(e.target.value) })}
+          />
+          <div className="hint">{t('max {n}', { n: quota?.cpu ?? '—' })}</div>
+        </div>
+        <div className="field">
+          <label>{t('Memory (MB)')}</label>
+          <input
+            type="number"
+            min={256}
+            step={256}
+            max={quota?.memoryMb}
+            value={f.memoryMb}
+            onChange={(e) => setF({ ...f, memoryMb: Number(e.target.value) })}
+          />
+          <div className="hint">{t('max {n}', { n: quota?.memoryMb ?? '—' })}</div>
+        </div>
+        <div className="field">
+          <label>{t('Time limit (min)')}</label>
+          <input
+            type="number"
+            min={1}
+            max={quota?.jobTimeLimitMin}
+            value={f.timeLimitMin}
+            onChange={(e) => setF({ ...f, timeLimitMin: Number(e.target.value) })}
+          />
+          <div className="hint">{t('max {n}', { n: quota?.jobTimeLimitMin ?? '—' })}</div>
+        </div>
       </div>
       <div className="field" style={{ maxWidth: 220 }}>
         <label>{t('GPUs')}</label>
-        <input type="number" min={0} max={quota?.gpus ?? 0} step={1} value={f.gpus} disabled={!quota?.gpus} onChange={(e) => setF({ ...f, gpus: Math.max(0, Math.round(Number(e.target.value))) })} />
+        <input
+          type="number"
+          min={0}
+          max={quota?.gpus ?? 0}
+          step={1}
+          value={f.gpus}
+          disabled={!quota?.gpus}
+          onChange={(e) => setF({ ...f, gpus: Math.max(0, Math.round(Number(e.target.value))) })}
+        />
         <div className="hint">{quota?.gpus ? t('max {n}', { n: quota.gpus }) : t('Your grade has no GPUs')}</div>
       </div>
       {cfg.provider === 'slurm' && (
@@ -73,7 +203,9 @@ export function SubmitJobModal({ projectId, initialCommand = '', onClose, onSubm
           <label>{t('Partition')}</label>
           <select value={f.partition} onChange={(e) => setF({ ...f, partition: e.target.value })}>
             <option value="">{t('Default')}</option>
-            {cfg.partitions.map((p) => <option key={p}>{p}</option>)}
+            {cfg.partitions.map((partition) => (
+              <option key={partition}>{partition}</option>
+            ))}
           </select>
         </div>
       )}
@@ -81,8 +213,16 @@ export function SubmitJobModal({ projectId, initialCommand = '', onClose, onSubm
   );
 }
 
+/** Job states in which a job still holds resources and its page keeps refreshing */
+const ACTIVE_STATUSES = ['queued', 'running'];
+
+/** Refresh of the project's job list, and of a job shown inline (until it ends) */
+const JOBS_POLL_MS = 5000;
+const INLINE_JOB_POLL_MS = 3000;
+
 export function JobsTable({ jobs, showProject }: { jobs: any[]; showProject?: boolean }) {
   const { t, lang } = useApp();
+
   return (
     <div className="table-wrap">
       <table className="table">
@@ -97,17 +237,40 @@ export function JobsTable({ jobs, showProject }: { jobs: any[]; showProject?: bo
           </tr>
         </thead>
         <tbody>
-          {jobs.map((j) => (
-            <tr key={j.id}>
+          {jobs.map((job) => (
+            <tr key={job.id}>
               <td>
-                <Link href={`/jobs/${j.id}`}><b>{j.name}</b></Link>
-                <div className="muted small mono ellipsis" style={{ maxWidth: 360 }}>{j.command}</div>
+                <Link href={`/jobs/${job.id}`}>
+                  <b>{job.name}</b>
+                </Link>
+                <div className="muted small mono ellipsis" style={{ maxWidth: 360 }}>
+                  {job.command}
+                </div>
               </td>
-              {showProject && <td className="small"><Link href={`/projects/${j.project.id}`}>{j.project.name}</Link></td>}
-              <td><StatusBadge status={j.status} />{j.exitCode != null && j.status !== 'completed' && <span className="muted small"> ({j.exitCode})</span>}</td>
-              <td className="small muted nowrap">{j.cpu} CPU · {j.memoryMb} MB{j.gpus ? ` · ${j.gpus} GPU` : ''}{j.provider === 'slurm' && j.externalId ? ` · #${j.externalId}` : ''}</td>
-              <td className="small nowrap">{j.startedAt ? duration((j.finishedAt ? new Date(j.finishedAt).getTime() : Date.now()) - new Date(j.startedAt).getTime()) : '—'}</td>
-              <td className="small muted nowrap">{ago(j.createdAt, lang)}</td>
+              {showProject && (
+                <td className="small">
+                  <Link href={`/projects/${job.project.id}`}>{job.project.name}</Link>
+                </td>
+              )}
+              <td>
+                <StatusBadge status={job.status} />
+                {job.exitCode != null && job.status !== 'completed' && (
+                  <span className="muted small"> ({job.exitCode})</span>
+                )}
+              </td>
+              <td className="small muted nowrap">
+                {job.cpu} CPU · {job.memoryMb} MB{job.gpus ? ` · ${job.gpus} GPU` : ''}
+                {job.provider === 'slurm' && job.externalId ? ` · #${job.externalId}` : ''}
+              </td>
+              <td className="small nowrap">
+                {job.startedAt
+                  ? duration(
+                      (job.finishedAt ? new Date(job.finishedAt).getTime() : Date.now()) -
+                        new Date(job.startedAt).getTime(),
+                    )
+                  : '—'}
+              </td>
+              <td className="small muted nowrap">{ago(job.createdAt, lang)}</td>
             </tr>
           ))}
         </tbody>
@@ -118,25 +281,39 @@ export function JobsTable({ jobs, showProject }: { jobs: any[]; showProject?: bo
 
 export function JobsTab({ project }: { project: any }) {
   const { t } = useApp();
-  const [jobs, setJobs] = useState<any[] | null>(null);
+  const { data: jobs } = useApi<any[]>('/jobs' + q({ projectId: project.id }), {
+    fallback: [],
+    poll: JOBS_POLL_MS,
+  });
   const [open, setOpen] = useState(false);
-  const load = useCallback(() => api.get('/jobs' + q({ projectId: project.id })).then(setJobs).catch(() => setJobs([])), [project.id]);
-  useEffect(() => {
-    load();
-    const i = setInterval(load, 5000);
-    return () => clearInterval(i);
-  }, [load]);
+
   return (
-    <div className="card">
-      <div className="card-head">
-        <h3><Cpu size={14} /> {t('Batch jobs')}</h3>
-        <div className="actions">{project.canExecute && <button className="btn sm primary" onClick={() => setOpen(true)}><Plus size={14} /> {t('Submit job')}</button>}</div>
-      </div>
-      {!jobs ? <div className="card-body center"><span className="spinner" /></div> : jobs.length ? <JobsTable jobs={jobs} /> : (
-        <Empty icon={<Cpu size={36} />} title={t('No jobs yet')}><p>{t('Submit long-running scripts and simulations as batch jobs.')}</p></Empty>
+    <Card
+      title={t('Batch jobs')}
+      icon={<Cpu size={14} />}
+      actions={
+        <>
+          {project.canExecute && (
+            <button className="btn sm primary" onClick={() => setOpen(true)}>
+              <Plus size={14} /> {t('Submit job')}
+            </button>
+          )}
+        </>
+      }
+    >
+      {!jobs ? (
+        <div className="card-body center">
+          <span className="spinner" />
+        </div>
+      ) : jobs.length ? (
+        <JobsTable jobs={jobs} />
+      ) : (
+        <Empty icon={<Cpu size={36} />} title={t('No jobs yet')}>
+          <p>{t('Submit long-running scripts and simulations as batch jobs.')}</p>
+        </Empty>
       )}
       {open && <SubmitJobModal projectId={project.id} onClose={() => setOpen(false)} />}
-    </div>
+    </Card>
   );
 }
 
@@ -150,33 +327,65 @@ export function JobLog({ jobId, active, compact }: { jobId: string; active: bool
 
   useEffect(() => {
     let stop = false;
+
     offset.current = 0;
     setText('');
+
     const tick = async () => {
       const r = await api.get(`/jobs/${jobId}/logs` + q({ stream, offset: offset.current })).catch(() => null);
+
       if (stop || !r) return;
+
       if (r.content) {
-        setText((x) => (offset.current === 0 && r.truncated ? `[… ${t('earlier output truncated')} …]\n` : x) + stripAnsi(r.content));
+        setText(
+          (x) =>
+            (offset.current === 0 && r.truncated ? `[… ${t('earlier output truncated')} …]\n` : x) +
+            stripAnsi(r.content),
+        );
         setTimeout(() => ref.current?.scrollTo(0, ref.current.scrollHeight), 10);
       }
+
       offset.current = r.offset;
     };
+
     tick();
-    const i = setInterval(() => { if (active) tick(); }, 1500);
+
+    const i = setInterval(() => {
+      if (active) tick();
+    }, 1500);
     const final = setTimeout(tick, 2500);
-    return () => { stop = true; clearInterval(i); clearTimeout(final); };
+
+    return () => {
+      stop = true;
+      clearInterval(i);
+      clearTimeout(final);
+    };
   }, [jobId, stream, active, t]);
 
   return (
     <div className="card">
       <div className="card-head">
         <div className="seg">
-          {(['stdout', 'stderr', 'slurm'] as const).map((s) => <button key={s} className={stream === s ? 'active' : ''} onClick={() => setStream(s)}>{s}</button>)}
+          {(['stdout', 'stderr', 'slurm'] as const).map((s) => (
+            <button key={s} className={stream === s ? 'active' : ''} onClick={() => setStream(s)}>
+              {s}
+            </button>
+          ))}
         </div>
-        {active && <span className="badge info"><span className="dot info pulse" /> {t('live')}</span>}
-        <div className="actions"><a className="btn sm" href={`/api/jobs/${jobId}/logs/download?stream=${stream}`}>{t('Download')}</a></div>
+        {active && (
+          <span className="badge info">
+            <span className="dot info pulse" /> {t('live')}
+          </span>
+        )}
+        <div className="actions">
+          <a className="btn sm" href={`/api/jobs/${jobId}/logs/download?stream=${stream}`}>
+            {t('Download')}
+          </a>
+        </div>
       </div>
-      <pre ref={ref} className="console" style={{ height: compact ? 260 : 460, background: 'var(--code-bg)' }}>{text || <span className="sys">{t('(no output yet)')}</span>}</pre>
+      <pre ref={ref} className="console" style={{ height: compact ? 260 : 460, background: 'var(--code-bg)' }}>
+        {text || <span className="sys">{t('(no output yet)')}</span>}
+      </pre>
     </div>
   );
 }
@@ -185,28 +394,49 @@ export function JobLog({ jobId, active, compact }: { jobId: string; active: bool
 export function InlineJob({ jobId, onDone }: { jobId: string; onDone?: () => void }) {
   const { t } = useApp();
   const act = useAction();
-  const [job, setJob] = useState<any>(null);
-  useEffect(() => {
-    let done = false;
-    const load = () => api.get(`/jobs/${jobId}`).then((j) => {
-      setJob(j);
-      if (!['queued', 'running'].includes(j.status) && !done) { done = true; onDone?.(); }
-    }).catch(() => undefined);
-    load();
-    const unsub = subscribe('job:' + jobId, { job: (j: any) => j.id === jobId && load() });
-    const i = setInterval(load, 3000);
-    return () => { clearInterval(i); unsub(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId]);
+  const reportedDone = useRef(false);
+  const [polling, setPolling] = useState(true);
+
+  // Polls only until the job ends; onDone fires once
+  const { data: job, reload } = useApi(`/jobs/${jobId}`, {
+    poll: polling ? INLINE_JOB_POLL_MS : undefined,
+    onData: (answer: any) => {
+      const running = ACTIVE_STATUSES.includes(answer.status);
+
+      setPolling(running);
+
+      if (!running && !reportedDone.current) {
+        reportedDone.current = true;
+        onDone?.();
+      }
+    },
+  });
+
+  useEffect(
+    () => subscribe('job:' + jobId, { job: (update: any) => update.id === jobId && reload() }),
+    [jobId, reload],
+  );
+
   if (!job) return null;
-  const active = ['queued', 'running'].includes(job.status);
+
+  const active = ACTIVE_STATUSES.includes(job.status);
+
   return (
     <div className="mt">
       <div className="row mb">
-        <b>{job.name}</b><StatusBadge status={job.status} />
+        <b>{job.name}</b>
+        <StatusBadge status={job.status} />
         <span className="grow" />
-        {active && <button className="btn sm danger" onClick={() => act(() => api.post(`/jobs/${jobId}/cancel`))}><Square size={12} /> {t('Cancel')}</button>}
-        {!active && <button className="btn sm" onClick={() => act(() => api.post(`/jobs/${jobId}/rerun`))}><RotateCcw size={12} /> {t('Run again')}</button>}
+        {active && (
+          <button className="btn sm danger" onClick={() => act(() => api.post(`/jobs/${jobId}/cancel`))}>
+            <Square size={12} /> {t('Cancel')}
+          </button>
+        )}
+        {!active && (
+          <button className="btn sm" onClick={() => act(() => api.post(`/jobs/${jobId}/rerun`))}>
+            <RotateCcw size={12} /> {t('Run again')}
+          </button>
+        )}
       </div>
       <JobLog jobId={jobId} active={active} compact />
     </div>

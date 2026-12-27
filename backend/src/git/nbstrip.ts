@@ -22,6 +22,7 @@ const shq = (s: string) => `'${s.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`;
 /** Environment that makes git strip notebook outputs; empty when the project turned stripping off */
 export function nbstripGitEnv(enabled = true): Record<string, string> {
   if (!enabled) return {};
+
   const pairs: [string, string][] = [
     ['core.attributesFile', NBSTRIP_ATTRIBUTES.replace(/\\/g, '/')],
     ['filter.labx-nbstrip.clean', `${shq(config.compute.python)} ${shq(NBSTRIP_SCRIPT)}`],
@@ -29,6 +30,11 @@ export function nbstripGitEnv(enabled = true): Record<string, string> {
     ['filter.labx-nbstrip.required', 'true'],
   ];
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(pairs.length) };
-  pairs.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
+
+  pairs.forEach(([k, v], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = k;
+    env[`GIT_CONFIG_VALUE_${i}`] = v;
+  });
+
   return env;
 }

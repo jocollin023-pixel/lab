@@ -18,6 +18,7 @@ export class EventBus implements OnModuleDestroy {
 
   constructor() {
     this.local.setMaxListeners(100);
+
     if (config.redisUrl) {
       try {
         this.pub = new Redis(config.redisUrl, { lazyConnect: false, maxRetriesPerRequest: 2 });
@@ -26,13 +27,14 @@ export class EventBus implements OnModuleDestroy {
         this.sub.on('message', (_c, msg) => {
           try {
             const { event, payload } = JSON.parse(msg);
+
             this.local.emit(event, payload);
           } catch {}
         });
         this.pub.on('error', (e) => this.log.warn('Redis: ' + e.message));
         this.sub.on('error', () => undefined);
         this.log.log('Using Redis event bus');
-      } catch (e) {
+      } catch (error) {
         this.log.warn('Redis unavailable, using in-process events');
         this.pub = this.sub = undefined;
       }

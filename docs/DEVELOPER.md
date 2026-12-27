@@ -16,6 +16,7 @@ Contents:
 10. [Testing](#10-testing)
 11. [Rules for dependencies (offline, Node 20, Python 3.12)](#11-dependencies)
 12. [Recipes](#12-recipes)
+13. [Code style, naming and shared helpers](#13-code-style-naming-and-shared-helpers)
 
 ---
 
@@ -206,205 +207,7 @@ takes the text and selection and returns one replacement plus a new selection, s
 the toolbar, the text and a live preview side by side, used by Community and pull requests; images and files are
 uploaded by the image button, pasting or dropping. A notebook text cell being edited shows the same toolbar above its
 CodeMirror editor, the preview beside it, and Close renders the cell. Ctrl+B, I, K and E work in both.
-`Markdown` renders `$…# LabX developer guide
-
-This guide is for people who change LabX's code. To install LabX on a server, see [DEPLOY.md](DEPLOY.md).
-
-Contents:
-
-1. [Architecture in one page](#1-architecture-in-one-page)
-2. [Repository layout](#2-repository-layout)
-3. [Local development setup](#3-local-development-setup)
-4. [Backend](#4-backend)
-5. [Frontend](#5-frontend)
-6. [Real-time features](#6-real-time-features)
-7. [Running user code](#7-running-user-code)
-8. [Resources, grades and GPUs](#8-resources-grades-and-gpus)
-9. [Translations (English/Russian)](#9-translations)
-10. [Testing](#10-testing)
-11. [Rules for dependencies (offline, Node 20, Python 3.12)](#11-dependencies)
-12. [Recipes](#12-recipes)
-
----
-
-## 1. Architecture in one page
-
-```
-Browser (Next.js app, React 18)
-  ├─ fetch /api/...            → NestJS controllers  → TypeORM → PostgreSQL
-  ├─ socket.io  /              → RealtimeGateway     (notifications, run/job output)
-  ├─ socket.io  /collab        → CollabGateway       (Yjs documents, presence, chat, kernel sharing)
-  ├─ socket.io  /terminal      → TerminalGateway     (xterm.js ⇄ node-pty in the sandbox)
-  └─ WebSocket  /jupyter/...   → jupyter.proxy       → jupyter_server of a notebook "workspace"
-
-NestJS API
-  ├─ projects/, git/, forum/, users/, admin/, registry/    plain REST
-  ├─ execution/  runs (interactive scripts), terminal
-  ├─ jobs/       batch jobs           ┐
-  ├─ workspaces/ notebook kernel servers ├─ compute/ (LocalProvider | SlurmProvider, sandbox, gpus)
-  └─ resources/  grades, quotas, upgrade requests ┘
-```
-
-Rules that hold everywhere:
-
-- **One origin.** In development `scripts/gateway.mjs` (port 3000) plays the role of nginx. Cookies and sockets only work through it.
-- **The API is the only authority.** The UI hides buttons for convenience; every permission is checked again in the API.
-- **User code never runs in the API process.** It runs as a child process (or Slurm job) inside the sandbox (§7).
-- **Files on disk are the source of truth** for project content. The database holds metadata. Each project is a git repository in `DATA_DIR/projects/<id>`.
-
-## 2. Repository layout
-
-```
-backend/
-  src/
-    main.ts               bootstrap: Nest app, cookie parser, global prefix /api, socket.io adapter
-    app.module.ts         registers every controller/service/entity (one module, no feature modules)
-    config.ts             all environment variables, read once (backend/.env is loaded here)
-    bootstrap.ts          first-start seeding (admin user, forum categories)
-    entities/index.ts     every TypeORM entity
-    common/               auth (guard, decorators, JWT), events (EventBus), util (safeJoin, …)
-    core/                 SettingsService (settings, grades, quotaFor), notifications, RealtimeGateway
-    projects/ git/ forum/ users/ admin/ registry/
-    execution/            runs.service (interactive runs), terminal.gateway
-    jobs/ workspaces/     batch jobs, notebook kernel servers (+ jupyter.proxy)
-    compute/              provider.ts (interface), local.provider, slurm.provider, sandbox.ts, gpus.ts
-    resources/            ResourcesService (limits, storage, grade requests) + controllers
-    collab/               collab.gateway (Yjs), ydoc.ts, notebook-kernels.ts, chat.ts, colors.ts
-  assets/job_runner.py    wraps every job/run: status.json, logs, exit code
-frontend/
-  src/app/                Next.js app-router pages (one folder per route)
-  src/components/         Shell (sidebar), ui.tsx (shared widgets), project/* (project tabs), notebook/*
-  src/lib/                api.ts (fetch wrapper), app-context (user, settings, t(), theme),
-                          socket.ts, collab.ts (Yjs client), kernel.ts, chat.ts, i18n*.ts
-deploy/                   nginx site, systemd units
-scripts/                  gateway.mjs, smoke-test.mjs, check-i18n.cjs, prepare-/install-offline.sh
-offline/                  requirements-workspace.txt (+ downloaded bundle, git-ignored)
-docs/                     this guide and the deployment guide
-```
-
-## 3. Local development setup
-
-Prerequisites: Node **20**, Python **3.12**, PostgreSQL, git. Windows, macOS and Linux all work for
-development. Only Linux has the sandbox, so the terminal is blocked elsewhere until you allow it in
-*Admin → Settings*.
-
-```bash
-# database
-createdb -E UTF8 -T template0 labx
-
-# workspace interpreter (kernels + runs)
-python3.12 -m venv data/python
-data/python/bin/pip install -r offline/requirements-workspace.txt      # Windows: data\python\Scripts\pip
-
-# backend
-cd backend
-cp .env.example .env      # DB_*, PYTHON_BIN=../data/python/bin/python, JUPYTER_BIN=../data/python/bin/jupyter
-npm ci
-npm run dev               # tsc --watch + node --watch dist/main.js → http://127.0.0.1:4000/api/health
-
-# frontend (second terminal)
-cd frontend
-npm ci
-npm run dev               # http://127.0.0.1:3001
-
-# single origin (third terminal) — open THIS one in the browser
-node scripts/gateway.mjs  # http://localhost:3000
-```
-
-Log in as `admin` / `admin12345`, the defaults from `.env.example`.
-
-Notes:
-- Build the backend with `npm run build` (plain `tsc -p tsconfig.build.json`). The Nest CLI is not used.
-- `npm run typecheck` exists in both apps. Run it before committing.
-- After `npm run build` in the frontend, restart `next start`. A running server keeps the old build.
-- Registration is rate-limited to 10 per IP per hour, in memory. Restarting the API resets the limit, which helps when tests create many users.
-
-## 4. Backend
-
-### Modules and wiring
-
-There is a single `AppModule`. A new controller, service or entity must be added to the lists in
-[app.module.ts](../backend/src/app.module.ts). Entities live in [entities/index.ts](../backend/src/entities/index.ts).
-
-### Database schema
-
-TypeORM with `synchronize` controlled by `DB_SYNC`; there are no migrations. Consequences:
-
-- Adding an entity, or a nullable column or one with a default, is safe. The column appears at the next start.
-- **Renaming or dropping** a column loses data under synchronize. Add the new column, copy the data in `bootstrap.ts`, and remove the old column in a later release.
-- Use `type: 'jsonb'` for structured settings. Use `timestamptz` (`CreateDateColumn`) for times.
-
-### Authentication and permissions
-
-[common/auth.ts](../backend/src/common/auth.ts) holds the auth pieces:
-
-- A **global guard** authenticates every route from the `pylab_token` HTTP-only cookie (JWT). The platform was
-  called PyLab before; a few internal names keep the old prefix so that renaming did not log users out or
-  lose data: this cookie, the `pylab-secret:` salt of stored registry tokens, and the browser storage keys
-  `pylab-theme`, `pylab.sidebarPinned` and `pylab.chatRead.*`. A platform name saved as "PyLab" in the
-  admin settings is shown as "LabX".
-- `@Public()` opens a route to logged-out users.
-- `@Roles('admin')` restricts a route to platform admins, on a controller or on a method.
-- `@CurrentUser()` injects `{ id, username, role }`.
-
-Project-level permissions (roles `owner` / `admin` / `editor` / `viewer`, plus `guest` for public projects) are checked in
-`ProjectsService`. Use its helpers rather than querying memberships yourself:
-`require(user, projectId, minRole)` returns the access or throws, and `requireExecute(user, projectId)` is for
-anything that runs code (see how files.controller does it).
-
-Socket gateways authenticate from the same cookie when the socket connects. See `verifyToken` and
-`parseCookies` in auth.ts.
-
-### Settings
-
-`SettingsService` (in [core/core.services.ts](../backend/src/core/core.services.ts)) holds the platform
-settings that an admin edits in the UI:
-
-- language, site name, registration, guest access, `grades` and `allowUnsandboxedTerminal`;
-- they are stored in the `SystemSetting` table and cached;
-- defaults are in `DEFAULT_SETTINGS`;
-- the public part goes to the UI through `GET /api/settings/public`.
-
-Put new admin-controlled options here, not in `.env`. Reserve `.env` for things the operator must decide
-before the first start: secrets, paths and providers.
-
-### Notifications and events
-
-`NotificationsService.notify(userId, type, title, body, link)` stores a notification and pushes it
-over the default socket namespace. `EventBus` ([common/events.ts](../backend/src/common/events.ts)) is a
-pub/sub. It is in-process, or Redis when `REDIS_URL` is set. Run output and job status updates go through it.
-
-### Profile pictures
-
-`POST /api/me/avatar` stores `data/avatars/<userId>.<ext>` and sets `users.avatarAt`; `DELETE /api/me/avatar` removes
-both. Only PNG, JPEG, WebP and GIF are accepted, recognised by their first bytes (never SVG, which can carry scripts),
-up to 1 MB. The settings page crops the picture to its centre square and scales it to 256×256 PNG before uploading.
-`publicUser()` returns `avatar`: the upload time as a number, or null. `<Avatar name avatar>` then loads
-`GET /api/users/:username/avatar?v=<avatar>`, served with `nosniff`, a sandbox CSP and a one-year cache (the version
-changes the URL). It falls back to the coloured initials when there is no picture or it fails to load.
-
-### Files and paths
-
-Never build a path from user input with `path.join`. Use `safeJoin(root, rel)` from
-[common/util.ts](../backend/src/common/util.ts). It normalises the path, resolves symlinks with
-`realpath`, and refuses anything outside `root`, including dangling symlinks.
-
-### Notebook outputs and git
-
-Notebook outputs are never committed. Every git the platform runs (the Git page and the project terminal)
-gets a clean filter for `*.ipynb` through `GIT_CONFIG_*` environment variables
-([git/nbstrip.ts](../backend/src/git/nbstrip.ts)). The filter is
-[assets/nbstrip.py](../backend/assets/nbstrip.py): it clears outputs, execution counts and per-run cell
-metadata as git stages a notebook. The file on disk keeps its outputs. Nothing is written into the project,
-and it can be turned off per project (the `stripNotebookOutputs` column, in Settings → Git, on by default)
-or per file with `-filter` in the project's `.gitattributes`. Details: [NOTEBOOK-GIT.md](NOTEBOOK-GIT.md).
-
-Git marks a notebook as modified when only its size changed, without consulting the filter. So
-`GitService.status()` re-adds notebooks whose filtered content equals the index. This stages nothing, so
-output-only changes do not appear on the Git page. Checking out or pulling a notebook writes the stored
-version, which has no outputs.
-
- and `$…$` with KaTeX (`remark-math`, `rehype-katex`; fonts and CSS come from the
+`Markdown` renders `$$…$$` and `$…$` with KaTeX (`remark-math`, `rehype-katex`; fonts and CSS come from the
 `katex` package, so they work offline).
 
 - Next.js 14 **app router**, client components (`'use client'`) almost everywhere. The API is the backend, so
@@ -686,3 +489,70 @@ columns nullable or give them a default. Restart the API with `DB_SYNC=true`.
 
 - For per-user or topic events, publish through `EventBus` or `NotificationsService`, and listen on the default socket ([lib/socket.ts](../frontend/src/lib/socket.ts)).
 - For project collaboration, add a handler in `CollabGateway`. Always check membership through `ChatService.requireChat` or a similar helper before joining a room.
+
+## 13. Code style, naming and shared helpers
+
+### Style
+
+Formatting and statement layout are automatic. Run this before committing, in `backend/` and in `frontend/`:
+
+```bash
+npm run style        # prettier --write src && eslint src --fix
+npm run lint         # reports what --fix cannot repair (e.g. React hook dependencies)
+npm run typecheck    # also fails on unused variables and imports (noUnusedLocals)
+```
+
+- **Prettier** ([.prettierrc.json](../.prettierrc.json), shared): 120 columns, single quotes, trailing commas, one
+  statement per line.
+- **ESLint** ([eslint.style.mjs](../eslint.style.mjs), shared; each app's `eslint.config.mjs` adds its plugins):
+  - `const` for everything that is never reassigned, one declaration per line;
+  - a blank line between different kinds of statements: a function's constants come first as one group, then a
+    blank line, then the logic, with a blank line around each `if`, loop, block and `return`;
+  - consecutive constants, or consecutive plain calls, stay together.
+- **Constants once, at the top.** Inside a function, declare its constants together at the start and compute each
+  value once. Numbers and strings with a meaning (intervals, limits, sizes) are named module constants with a
+  comment, e.g. `const POLL_MS = 3000;`, not literals in the code.
+
+### Naming
+
+- Names say what the value is: `currentUser` (the request's user), `access` (the result of
+  `ProjectsService.require/access`), `state` (a provider's job or kernel state), `quota`, `workspace`, `job`,
+  `project`, `member`, `result` (what `act()` returned).
+- Callback parameters are the singular of the collection: `rows.map((row) => …)`, `jobs.filter((job) => …)`.
+- Catch variables are `error`. Single letters are fine only for indexes (`i`), event handlers (`e`) and
+  obvious math.
+- Constants: `UPPER_SNAKE_CASE` with a unit suffix (`_MS`, `_MB`). Hooks: `useX`. Components: `PascalCase`.
+
+### Frontend building blocks
+
+| Need | Use | Where |
+|---|---|---|
+| Load an endpoint into state, reload, poll | `useApi(url, { fallback, initial, poll, onData })` → `{ data, setData, error, reload }`. Drops stale answers; polling pauses while the tab is hidden | [lib/use-api.ts](../frontend/src/lib/use-api.ts) |
+| A paginated list | `usePaged(url)` with `<Pager>` | [lib/paged.ts](../frontend/src/lib/paged.ts) |
+| A card with a heading | `<Card title icon actions padded>` (`head` for custom header content) | [components/ui.tsx](../frontend/src/components/ui.tsx) |
+| Error, warning, note | `<Alert kind="err" \| "warn" \| "ok" \| "info">`; a page that is only an error: `<ErrorPage message>` | ui.tsx |
+| A labelled form row | `<Field label hint>` | ui.tsx |
+| Run an action with toast and error handling | `const act = useAction(); const result = await act(() => api.post(…), t('Saved'))` | [lib/app-context.tsx](../frontend/src/lib/app-context.tsx) |
+
+Import UI components from `@/components/ui` (one import line per file).
+
+### Backend building blocks ([common/](../backend/src/common/))
+
+| Need | Use |
+|---|---|
+| A cache with expiry and a size cap (memory stays bounded however many users) | `new TtlCache<V>(ttlMs, maxEntries)`; `getOrSet(key, () => promise)` shares one computation between concurrent callers ([ttl-cache.ts](../backend/src/common/ttl-cache.ts)) |
+| A background poller | `repeatEvery(ms, task, onError)`: never overlaps itself, does not keep the process alive |
+| Many async calls, bounded | `mapLimit(items, n, fn)`, `pLimit(n)` |
+| Walk a project's files | `for await (const file of walkFiles(dir, { max }))`: asynchronous, skips `.git`, `.venv`… |
+| Size of a directory | `await dirSizeBytes(dir)` (asynchronous). Per-user totals: `ProjectsService.userStorageBytes(userId)`, cached 30 s and shared by quota checks, the dashboard and Resources |
+
+Rules that keep the API responsive with many users:
+
+- **Never block the event loop on a request path**: no `readdirSync`/`statSync` walks or `execSync`. Use the
+  async helpers above.
+- **Batch database writes** (`repo.save(rows, { chunk })`, as `NotificationsService.notifyMany` does), and load
+  related rows with `In(ids)` instead of one query per row.
+- **Index what you filter and sort on.** Entities declare composite indexes for the hot queries (for example
+  `jobs(status)`, `notifications(userId, read, createdAt)`); `DB_SYNC` creates them.
+- **Cap every list** (`take`, `pageParams`) and every in-memory map (`TtlCache`).
+

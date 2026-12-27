@@ -8,18 +8,18 @@ export class MyResourcesController {
   constructor(private svc: ResourcesService) {}
 
   @Get('resources')
-  overview(@CurrentUser() cu: AuthUser) {
-    return this.svc.overview(cu.id);
+  overview(@CurrentUser() currentUser: AuthUser) {
+    return this.svc.overview(currentUser.id);
   }
 
   @Post('grade-requests')
-  request(@CurrentUser() cu: AuthUser, @Body() body: any) {
-    return this.svc.requestUpgrade(cu, body);
+  request(@CurrentUser() currentUser: AuthUser, @Body() body: any) {
+    return this.svc.requestUpgrade(currentUser, body);
   }
 
   @Delete('grade-requests/:id')
-  cancel(@CurrentUser() cu: AuthUser, @Param('id') id: string) {
-    return this.svc.cancel(cu, id);
+  cancel(@CurrentUser() currentUser: AuthUser, @Param('id') id: string) {
+    return this.svc.cancel(currentUser, id);
   }
 }
 
@@ -32,21 +32,27 @@ export class AdminGradesController {
   @Get('grade-requests')
   async list(@Query('status') status?: string) {
     const rows = await this.svc.listRequests(status || 'pending');
-    return rows.map(({ user, ...r }) => ({ ...r, user: user ? { id: user.id, username: user.username, displayName: user.displayName, grade: user.grade } : null }));
+
+    return rows.map(({ user, ...r }) => ({
+      ...r,
+      user: user ? { id: user.id, username: user.username, displayName: user.displayName, grade: user.grade } : null,
+    }));
   }
 
-  @Post('grade-requests/:id/approve') @HttpCode(200)
-  approve(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
-    return this.svc.decide(cu, id, true, body?.note);
+  @Post('grade-requests/:id/approve')
+  @HttpCode(200)
+  approve(@CurrentUser() currentUser: AuthUser, @Param('id') id: string, @Body() body: any) {
+    return this.svc.decide(currentUser, id, true, body?.note);
   }
 
-  @Post('grade-requests/:id/reject') @HttpCode(200)
-  reject(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
-    return this.svc.decide(cu, id, false, body?.note);
+  @Post('grade-requests/:id/reject')
+  @HttpCode(200)
+  reject(@CurrentUser() currentUser: AuthUser, @Param('id') id: string, @Body() body: any) {
+    return this.svc.decide(currentUser, id, false, body?.note);
   }
 
   @Put('users/:id/grade')
-  setGrade(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
-    return this.svc.setGrade(cu, id, String(body?.grade || ''));
+  setGrade(@CurrentUser() currentUser: AuthUser, @Param('id') id: string, @Body() body: any) {
+    return this.svc.setGrade(currentUser, id, String(body?.grade || ''));
   }
 }

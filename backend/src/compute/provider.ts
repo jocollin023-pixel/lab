@@ -76,7 +76,12 @@ export interface ComputeProvider {
   jobState(externalId: string, jobDir: string): Promise<JobState>;
   cancelJob(externalId: string, jobDir: string): Promise<void>;
   startWorkspace(spec: WorkspaceSpec): Promise<{ externalId: string; host?: string; port?: number }>;
-  workspaceState(externalId: string, workspaceDir: string, host?: string | null, port?: number | null): Promise<WorkspaceState>;
+  workspaceState(
+    externalId: string,
+    workspaceDir: string,
+    host?: string | null,
+    port?: number | null,
+  ): Promise<WorkspaceState>;
   stopWorkspace(externalId: string, workspaceDir: string): Promise<void>;
   nodes(): Promise<NodeInfo[]>;
   partitions(): Promise<string[]>;
@@ -93,6 +98,7 @@ export function readRunnerStatus(jobDir: string): any | null {
 
 export function runnerToState(s: any): JobState | null {
   if (!s) return null;
+
   return {
     status: s.state,
     exitCode: s.exitCode ?? null,
@@ -105,7 +111,12 @@ export function runnerToState(s: any): JobState | null {
 export function portOpen(host: string, port: number, timeout = 800): Promise<boolean> {
   return new Promise((resolve) => {
     const s = net.connect({ host, port });
-    const done = (ok: boolean) => { s.destroy(); resolve(ok); };
+
+    const done = (ok: boolean) => {
+      s.destroy();
+      resolve(ok);
+    };
+
     s.setTimeout(timeout, () => done(false));
     s.once('connect', () => done(true));
     s.once('error', () => done(false));
@@ -115,8 +126,11 @@ export function portOpen(host: string, port: number, timeout = 800): Promise<boo
 export function jupyterArgs(spec: WorkspaceSpec, ip: string, port: number | string) {
   return [
     // Bare Jupyter server: kernels + REST only. The notebook UI is LabX's own (no JupyterLab).
-    'server', '--no-browser',
-    `--ServerApp.ip=${ip}`, `--ServerApp.port=${port}`, '--ServerApp.port_retries=0',
+    'server',
+    '--no-browser',
+    `--ServerApp.ip=${ip}`,
+    `--ServerApp.port=${port}`,
+    '--ServerApp.port_retries=0',
     `--ServerApp.base_url=${spec.baseUrl}`,
     `--ServerApp.root_dir=${spec.projectDir}`,
     `--IdentityProvider.token=${spec.token}`,
@@ -133,10 +147,15 @@ export function jupyterArgs(spec: WorkspaceSpec, ip: string, port: number | stri
 /** Apply the optional EXEC_WRAPPER sandbox prefix */
 export function wrapArgv(argv: string[], ctx: ExecContext): string[] {
   if (!config.compute.wrapper) return argv;
-  const sub = (s: string) => s
-    .replace(/\{user\}/g, ctx.username).replace(/\{userId\}/g, ctx.userId)
-    .replace(/\{projectDir\}/g, ctx.projectDir).replace(/\{cpu\}/g, String(ctx.cpu))
-    .replace(/\{memMb\}/g, String(ctx.memoryMb));
+
+  const sub = (s: string) =>
+    s
+      .replace(/\{user\}/g, ctx.username)
+      .replace(/\{userId\}/g, ctx.userId)
+      .replace(/\{projectDir\}/g, ctx.projectDir)
+      .replace(/\{cpu\}/g, String(ctx.cpu))
+      .replace(/\{memMb\}/g, String(ctx.memoryMb));
   const prefix = config.compute.wrapper.split(/\s+/).filter(Boolean).map(sub);
+
   return [...prefix, ...argv];
 }

@@ -39,7 +39,9 @@ export class ComputeService {
 
   /** The Python that runs the project's code: its .venv, else the interpreter of the project's Python version */
   pythonFor(projectDir: string, project?: Project | null) {
-    return this.hasVenv(projectDir) ? path.join(this.venvBin(projectDir), isWin ? 'python.exe' : 'python') : interpreterFor(project).path;
+    return this.hasVenv(projectDir)
+      ? path.join(this.venvBin(projectDir), isWin ? 'python.exe' : 'python')
+      : interpreterFor(project).path;
   }
 
   /**
@@ -49,27 +51,45 @@ export class ComputeService {
    */
   platformSites(interpreter: string): string[] {
     const hit = this.sites.get(interpreter);
+
     if (hit) return hit;
+
     let found: string[] = [];
+
     try {
-      const out = execFileSync(interpreter, ['-I', '-c', 'import json,site;print(json.dumps([p for p in site.getsitepackages() if p.endswith(("site-packages","dist-packages"))]))'],
-        { encoding: 'utf8', timeout: 20_000, windowsHide: true });
+      const out = execFileSync(
+        interpreter,
+        [
+          '-I',
+          '-c',
+          'import json,site;print(json.dumps([p for p in site.getsitepackages() if p.endswith(("site-packages","dist-packages"))]))',
+        ],
+        { encoding: 'utf8', timeout: 20_000, windowsHide: true },
+      );
+
       found = (JSON.parse(out.trim()) as string[]).filter((p) => fs.existsSync(p));
-    } catch (e) {
-      this.log.warn(`Cannot read the package folders of ${interpreter}: ${e.message}`);
+    } catch (error) {
+      this.log.warn(`Cannot read the package folders of ${interpreter}: ${error.message}`);
     }
+
     this.sites.set(interpreter, found);
+
     return found;
   }
 
   /** site-packages of a project's .venv, or '' */
   private venvSitePackages(projectDir: string): string {
     const venv = path.join(projectDir, '.venv');
+
     if (isWin) return path.join(venv, 'Lib', 'site-packages');
+
     try {
       const py = fs.readdirSync(path.join(venv, 'lib')).find((d) => /^python\d+\.\d+$/.test(d));
+
       return py ? path.join(venv, 'lib', py, 'site-packages') : '';
-    } catch { return ''; }
+    } catch {
+      return '';
+    }
   }
 
   /**
@@ -79,26 +99,42 @@ export class ComputeService {
    */
   linkPlatform(projectDir: string, project?: Project | null) {
     if (!this.hasVenv(projectDir)) return;
+
     const venv = path.join(projectDir, '.venv');
+
     try {
-      if (!/^\s*include-system-site-packages\s*=\s*true/im.test(fs.readFileSync(path.join(venv, 'pyvenv.cfg'), 'utf8'))) return;
-    } catch { return; }
+      if (!/^\s*include-system-site-packages\s*=\s*true/im.test(fs.readFileSync(path.join(venv, 'pyvenv.cfg'), 'utf8')))
+        return;
+    } catch {
+      return;
+    }
+
     const interp = interpreterFor(project);
+
     if (interp.id && minorOf(venvVersion(venv)) !== interp.id) return;
+
     const sites = this.platformSites(interp.path);
     const dir = this.venvSitePackages(projectDir);
+
     if (!sites.length || !dir || !fs.existsSync(dir)) return;
+
     const file = path.join(dir, PLATFORM_PTH);
     const want = sites.join('\n') + '\n';
+
     try {
       if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== want) fs.writeFileSync(file, want);
-    } catch (e) {
-      this.log.warn(`Cannot write ${file}: ${e.message}`);
+    } catch (error) {
+      this.log.warn(`Cannot write ${file}: ${error.message}`);
     }
   }
 
   /** Environment for every user process: project venv, pip → private registry, metadata */
-  async env(user: AuthUser, project: Project, projectDir: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  async env(
+    user: AuthUser,
+    project: Project,
+    projectDir: string,
+    extra: Record<string, string> = {},
+  ): Promise<Record<string, string>> {
     const env: Record<string, string> = {
       ...(await this.registry.pipEnv(user.id)),
       LABX: '1',
@@ -110,6 +146,7 @@ export class ComputeService {
       LABX_PYTHON_VERSION: interpreterFor(project).id,
       ...extra,
     };
+
     if (this.hasVenv(projectDir)) {
       this.linkPlatform(projectDir, project);
       env.VIRTUAL_ENV = path.join(projectDir, '.venv');
@@ -119,17 +156,30 @@ export class ComputeService {
     } else {
       // no environment yet: `python` is the project's Python version
       const interp = interpreterFor(project).path;
+
       if (path.isAbsolute(interp)) env.PATH = path.dirname(interp) + path.delimiter + (process.env.PATH || '');
     }
+
     return env;
   }
 
-  resources(project: Project, quota: { cpu: number; memoryMb: number; gpus?: number }, req?: { cpu?: number; memoryMb?: number; gpus?: number }) {
+  resources(
+    project: Project,
+    quota: { cpu: number; memoryMb: number; gpus?: number },
+    req?: { cpu?: number; memoryMb?: number; gpus?: number },
+  ) {
     const cpu = Math.min(quota.cpu, Number(req?.cpu) || project.resources?.cpu || Math.min(1, quota.cpu));
-    const memoryMb = Math.min(quota.memoryMb, Number(req?.memoryMb) || project.resources?.memoryMb || Math.min(2048, quota.memoryMb));
+    const memoryMb = Math.min(
+      quota.memoryMb,
+      Number(req?.memoryMb) || project.resources?.memoryMb || Math.min(2048, quota.memoryMb),
+    );
     // GPUs only when asked for (the request, else the project's default); never more than the grade allows
-    const wanted = req?.gpus !== undefined && req?.gpus !== null && String(req.gpus) !== '' ? Number(req.gpus) : Number(project.resources?.gpus) || 0;
+    const wanted =
+      req?.gpus !== undefined && req?.gpus !== null && String(req.gpus) !== ''
+        ? Number(req.gpus)
+        : Number(project.resources?.gpus) || 0;
     const gpus = Math.max(0, Math.min(quota.gpus ?? 0, Math.round(wanted) || 0));
+
     return { cpu: Math.max(0.25, cpu), memoryMb: Math.max(256, Math.round(memoryMb)), gpus };
   }
 }

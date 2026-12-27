@@ -1,4 +1,5 @@
 'use client';
+
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { PostForm } from '@/components/PostForm';
@@ -10,15 +11,28 @@ function NewPost() {
   const act = useAction();
   const router = useRouter();
   const params = useSearchParams();
+
   return (
     <div className="page">
-      <div className="page-head"><h1>{t('New discussion')}</h1></div>
+      <div className="page-head">
+        <h1>{t('New discussion')}</h1>
+      </div>
       <PostForm
-        initial={{ title: '', body: '', tags: '', isQuestion: true, categoryId: '', categorySlug: params?.get('category') || '', projectId: params?.get('projectId') || null, notebookPath: '' }}
+        initial={{
+          title: '',
+          body: '',
+          tags: '',
+          isQuestion: true,
+          categoryId: '',
+          categorySlug: params?.get('category') || '',
+          projectId: params?.get('projectId') || null,
+          notebookPath: '',
+        }}
         submitLabel={t('Publish')}
         onSubmit={async (f) => {
-          const p = await act(() => api.post('/forum/posts', { ...f, tags: f.tags }));
-          if (p) router.push(`/forum/${p.id}`);
+          const result = await act(() => api.post('/forum/posts', { ...f, tags: f.tags }));
+
+          if (result) router.push(`/forum/${result.id}`);
         }}
       />
     </div>
@@ -26,5 +40,9 @@ function NewPost() {
 }
 
 export default function Page() {
-  return <Suspense><NewPost /></Suspense>;
+  return (
+    <Suspense>
+      <NewPost />
+    </Suspense>
+  );
 }

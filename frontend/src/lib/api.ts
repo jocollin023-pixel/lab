@@ -1,5 +1,9 @@
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public data?: any) {
+  constructor(
+    public status: number,
+    message: string,
+    public data?: any,
+  ) {
     super(message);
   }
 }
@@ -14,13 +18,20 @@ async function request<T = any>(method: string, path: string, body?: any): Promi
   });
   const text = await res.text();
   let data: any = text;
+
   try {
     data = text ? JSON.parse(text) : null;
   } catch {}
+
   if (!res.ok) {
-    const msg = (data && (Array.isArray(data.message) ? data.message.join(', ') : data.message)) || res.statusText || 'Request failed';
+    const msg =
+      (data && (Array.isArray(data.message) ? data.message.join(', ') : data.message)) ||
+      res.statusText ||
+      'Request failed';
+
     throw new ApiError(res.status, msg, data);
   }
+
   return data as T;
 }
 
@@ -34,7 +45,10 @@ export const api = {
 
 export const q = (params: Record<string, any>) => {
   const s = new URLSearchParams();
+
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') s.set(k, String(v));
+
   const str = s.toString();
+
   return str ? '?' + str : '';
 };

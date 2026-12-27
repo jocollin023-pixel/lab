@@ -1,6 +1,16 @@
 import {
-  Column, CreateDateColumn, Entity, Index, JoinColumn, JoinTable, ManyToMany, ManyToOne, PrimaryColumn,
-  PrimaryGeneratedColumn, Unique, UpdateDateColumn,
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  JoinTable,
+  ManyToMany,
+  ManyToOne,
+  PrimaryColumn,
+  PrimaryGeneratedColumn,
+  Unique,
+  UpdateDateColumn,
 } from 'typeorm';
 
 /* ------------------------------------------------------------------ Users */
@@ -128,6 +138,7 @@ export class ProjectInvitation {
 }
 
 @Entity('project_activity')
+@Index(['projectId', 'createdAt'])
 export class ProjectActivity {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Index() @Column('uuid') projectId: string;
@@ -167,6 +178,7 @@ export class NotebookComment {
 export type WorkspaceStatus = 'starting' | 'running' | 'stopping' | 'stopped' | 'error';
 
 @Entity('workspaces')
+@Index(['status'])
 export class Workspace {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Index() @Column('uuid') projectId: string;
@@ -206,6 +218,8 @@ export class WorkspaceEvent {
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout';
 
 @Entity('jobs')
+@Index(['status'])
+@Index(['userId', 'createdAt'])
 export class Job {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Index() @Column('uuid') projectId: string;
@@ -247,6 +261,7 @@ export class ComputeNode {
 /* ---------------------------------------------------------- Pull requests */
 
 @Entity('pull_requests')
+@Index(['projectId', 'number'])
 export class PullRequest {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Index() @Column('uuid') projectId: string;
@@ -299,6 +314,7 @@ export class ForumTag {
 }
 
 @Entity('forum_posts')
+@Index(['deleted', 'lastActivityAt'])
 export class ForumPost {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Index() @Column('uuid') categoryId: string;
@@ -325,6 +341,7 @@ export class ForumPost {
 }
 
 @Entity('forum_replies')
+@Index(['postId', 'createdAt'])
 export class ForumReply {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Index() @Column('uuid') postId: string;
@@ -339,6 +356,7 @@ export class ForumReply {
 }
 
 @Entity('votes')
+@Index(['targetType', 'targetId'])
 @Unique(['userId', 'targetType', 'targetId'])
 export class Vote {
   @PrimaryGeneratedColumn('uuid') id: string;
@@ -349,6 +367,7 @@ export class Vote {
 }
 
 @Entity('reports')
+@Index(['status', 'createdAt'])
 export class Report {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column('uuid') reporterId: string;
@@ -363,6 +382,7 @@ export class Report {
 /* ---------------------------------------------------------- Notifications */
 
 @Entity('notifications')
+@Index(['userId', 'read', 'createdAt'])
 export class Notification {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Index() @Column('uuid') userId: string;
@@ -406,10 +426,30 @@ export class ChatMessage {
 }
 
 export const ALL_ENTITIES = [
-  User, UserSetting, ResourceQuota, GradeRequest, SystemSetting,
-  Project, ProjectMember, ProjectInvitation, ProjectActivity, ProjectStar,
-  NotebookComment, Workspace, WorkspaceEvent, Job, ComputeNode,
-  PullRequest, PullRequestComment,
-  ForumCategory, ForumTag, ForumPost, ForumReply, Vote, Report,
-  Notification, AuditLog, ChatMessage,
+  User,
+  UserSetting,
+  ResourceQuota,
+  GradeRequest,
+  SystemSetting,
+  Project,
+  ProjectMember,
+  ProjectInvitation,
+  ProjectActivity,
+  ProjectStar,
+  NotebookComment,
+  Workspace,
+  WorkspaceEvent,
+  Job,
+  ComputeNode,
+  PullRequest,
+  PullRequestComment,
+  ForumCategory,
+  ForumTag,
+  ForumPost,
+  ForumReply,
+  Vote,
+  Report,
+  Notification,
+  AuditLog,
+  ChatMessage,
 ];

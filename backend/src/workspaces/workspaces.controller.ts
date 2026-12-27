@@ -7,23 +7,25 @@ export class WorkspacesController {
   constructor(private svc: WorkspacesService) {}
 
   @Get()
-  async list(@CurrentUser() cu: AuthUser, @Query('projectId') projectId?: string) {
-    if (projectId) return this.svc.listForProject(cu, projectId);
-    return this.svc.listForUser(cu.id);
+  async list(@CurrentUser() currentUser: AuthUser, @Query('projectId') projectId?: string) {
+    if (projectId) return this.svc.listForProject(currentUser, projectId);
+
+    return this.svc.listForUser(currentUser.id);
   }
 
   @Post()
-  start(@CurrentUser() cu: AuthUser, @Body() body: any) {
-    return this.svc.start(cu, String(body.projectId), body);
+  start(@CurrentUser() currentUser: AuthUser, @Body() body: any) {
+    return this.svc.start(currentUser, String(body.projectId), body);
   }
 
-  @Post(':id/stop') @HttpCode(200)
-  stop(@CurrentUser() cu: AuthUser, @Param('id') id: string) {
-    return this.svc.stop(cu, id);
+  @Post(':id/stop')
+  @HttpCode(200)
+  stop(@CurrentUser() currentUser: AuthUser, @Param('id') id: string) {
+    return this.svc.stop(currentUser, id);
   }
 
   @Get(':id/logs')
-  logs(@CurrentUser() cu: AuthUser, @Param('id') id: string) {
-    return this.svc.logs(cu, id);
+  logs(@CurrentUser() currentUser: AuthUser, @Param('id') id: string) {
+    return this.svc.logs(currentUser, id);
   }
 }

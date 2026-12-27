@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "noUnusedLocals": true,
     "module": "commonjs",
     "target": "ES2021",
     "lib": ["ES2021"],

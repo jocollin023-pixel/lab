@@ -18,13 +18,22 @@ import { mountJupyterProxy } from './workspaces/jupyter.proxy';
  */
 class LabXIoAdapter extends IoAdapter {
   createIOServer(port: number, options?: ServerOptions) {
-    return super.createIOServer(port, { ...options, destroyUpgrade: false, maxHttpBufferSize: 16 * 1024 * 1024 } as ServerOptions);
+    return super.createIOServer(port, {
+      ...options,
+      destroyUpgrade: false,
+      maxHttpBufferSize: 16 * 1024 * 1024,
+    } as ServerOptions);
   }
 }
 
 async function main() {
   ensureDirs();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, logger: ['log', 'warn', 'error'] });
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+    logger: ['log', 'warn', 'error'],
+  });
+
   app.useWebSocketAdapter(new LabXIoAdapter(app));
   app.set('trust proxy', 'loopback');
   app.disable('x-powered-by');
@@ -38,7 +47,9 @@ async function main() {
   app.enableShutdownHooks();
   await bootstrap(app.get(DataSource));
   await app.listen(config.port, config.host);
-  new Logger('LabX').log(`API listening on http://${config.host}:${config.port} (compute: ${config.compute.provider}, data: ${config.dataDir})`);
+  new Logger('LabX').log(
+    `API listening on http://${config.host}:${config.port} (compute: ${config.compute.provider}, data: ${config.dataDir})`,
+  );
 }
 
 main().catch((e) => {

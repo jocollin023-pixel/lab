@@ -39,30 +39,49 @@ let bwrapPath = '';
 
 function which(cmd: string): string {
   try {
-    return execFileSync('which', [cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n')[0] || '';
-  } catch { return ''; }
+    return (
+      execFileSync('which', [cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+        .trim()
+        .split('\n')[0] || ''
+    );
+  } catch {
+    return '';
+  }
 }
 
 /** Whether user code is isolated, and how. SANDBOX=auto (default) | bwrap | none */
 export function sandboxMode(): SandboxMode {
   if (detected) return detected;
+
   const want = (config.compute.sandbox || 'auto').toLowerCase();
+
   if (want === 'none' || process.platform !== 'linux') {
     detected = 'none';
   } else {
     bwrapPath = which('bwrap');
+
     if (bwrapPath && worksBwrap()) detected = 'bwrap';
-    else if (want === 'bwrap') throw new Error('SANDBOX=bwrap but bubblewrap is not installed or cannot create namespaces (install the "bubblewrap" package)');
+    else if (want === 'bwrap')
+      throw new Error(
+        'SANDBOX=bwrap but bubblewrap is not installed or cannot create namespaces (install the "bubblewrap" package)',
+      );
     else detected = 'none';
   }
+
   return detected;
 }
 
 function worksBwrap(): boolean {
   try {
-    execFileSync(bwrapPath, [...systemBinds(), '--proc', '/proc', '--dev', '/dev', '--unshare-pid', '--', 'true'], { stdio: 'ignore', timeout: 10_000 });
+    execFileSync(bwrapPath, [...systemBinds(), '--proc', '/proc', '--dev', '/dev', '--unshare-pid', '--', 'true'], {
+      stdio: 'ignore',
+      timeout: 10_000,
+    });
+
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -72,73 +91,159 @@ function worksBwrap(): boolean {
  */
 function systemBinds(remote = false): string[] {
   const out: string[] = ['--ro-bind', '/usr', '/usr'];
+
   for (const d of ['/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32']) {
-    if (remote) { out.push('--ro-bind-try', d, d); continue; }
+    if (remote) {
+      out.push('--ro-bind-try', d, d);
+      continue;
+    }
+
     let st: fs.Stats;
-    try { st = fs.lstatSync(d); } catch { continue; }
+
+    try {
+      st = fs.lstatSync(d);
+    } catch {
+      continue;
+    }
+
     if (st.isSymbolicLink()) out.push('--symlink', fs.readlinkSync(d), d);
     else out.push('--ro-bind', d, d);
   }
+
   // Only what programs need from /etc (no platform configuration, no secrets)
   for (const f of [
-    'passwd', 'group', 'hosts', 'host.conf', 'resolv.conf', 'nsswitch.conf', 'gai.conf', 'localtime', 'timezone',
-    'ssl', 'ca-certificates', 'pki', 'crypto-policies', 'alternatives', 'ld.so.cache', 'ld.so.conf', 'ld.so.conf.d',
-    'fonts', 'mime.types', 'os-release', 'lsb-release', 'debian_version', 'bash.bashrc', 'profile', 'profile.d',
-    'inputrc', 'terminfo', 'locale.alias', 'locale.gen', 'matplotlibrc', 'pip.conf', 'gitconfig', 'magic', 'magic.mime',
-  ]) out.push('--ro-bind-try', '/etc/' + f, '/etc/' + f);
+    'passwd',
+    'group',
+    'hosts',
+    'host.conf',
+    'resolv.conf',
+    'nsswitch.conf',
+    'gai.conf',
+    'localtime',
+    'timezone',
+    'ssl',
+    'ca-certificates',
+    'pki',
+    'crypto-policies',
+    'alternatives',
+    'ld.so.cache',
+    'ld.so.conf',
+    'ld.so.conf.d',
+    'fonts',
+    'mime.types',
+    'os-release',
+    'lsb-release',
+    'debian_version',
+    'bash.bashrc',
+    'profile',
+    'profile.d',
+    'inputrc',
+    'terminfo',
+    'locale.alias',
+    'locale.gen',
+    'matplotlibrc',
+    'pip.conf',
+    'gitconfig',
+    'magic',
+    'magic.mime',
+  ])
+    out.push('--ro-bind-try', '/etc/' + f, '/etc/' + f);
+
   return out;
 }
 
 /** Directory trees of the interpreters user code needs (when they live outside /usr) */
 function runtimeDirs(): string[] {
   const dirs = new Set<string>();
+
   // every Python version projects can use (PYTHON_BIN and PYTHON_VERSIONS), and the kernel server
-  for (const bin of [config.compute.python, ...interpreters().filter((p) => p.available).map((p) => p.path), config.compute.jupyter]) {
+  for (const bin of [
+    config.compute.python,
+    ...interpreters()
+      .filter((p) => p.available)
+      .map((p) => p.path),
+    config.compute.jupyter,
+  ]) {
     const abs = path.isAbsolute(bin) ? bin : process.platform === 'linux' ? which(bin) : '';
+
     if (!abs || abs.startsWith('/usr/')) continue;
+
     // <prefix>/bin/python → <prefix> (a venv or a standalone Python installation)
     const prefix = path.dirname(path.dirname(abs));
+
     if (prefix !== '/') dirs.add(prefix);
+
     // a venv's interpreter is a symlink to the base installation
     try {
       const real = fs.realpathSync(abs);
+
       if (!real.startsWith('/usr/')) dirs.add(path.dirname(path.dirname(real)));
     } catch {}
   }
+
   return [...dirs];
 }
 
 /** bubblewrap options (without the bwrap command itself and without device files) */
 function boxArgs(o: SandboxOptions, remote = false): string[] {
   const box: string[] = [...systemBinds(remote)];
+
   for (const d of runtimeDirs()) box.push('--ro-bind-try', d, d);
+
   // the git filter that strips notebook outputs (see git/nbstrip.ts)
   for (const p of [...NBSTRIP_FILES, ...(o.ro || [])]) box.push('--ro-bind-try', p, p);
+
   box.push('--proc', '/proc', '--dev', '/dev');
+
   // GPUs: only the devices given to this process (plus the driver's control nodes); CUDA also reads /sys
   for (const d of o.devices || []) box.push('--dev-bind-try', d, d);
+
   if (o.devices?.length) box.push('--ro-bind-try', '/sys', '/sys');
+
   box.push(
-    '--tmpfs', '/tmp', '--tmpfs', '/var/tmp', '--tmpfs', '/run',
-    '--tmpfs', '/home', '--dir', '/home/labx',
-    '--bind', o.projectDir, o.projectDir,
+    '--tmpfs',
+    '/tmp',
+    '--tmpfs',
+    '/var/tmp',
+    '--tmpfs',
+    '/run',
+    '--tmpfs',
+    '/home',
+    '--dir',
+    '/home/labx',
+    '--bind',
+    o.projectDir,
+    o.projectDir,
   );
+
   for (const p of o.rw || []) box.push('--bind', p, p);
+
   box.push(
-    '--chdir', o.projectDir,
-    '--setenv', 'HOME', '/home/labx',
-    '--setenv', 'TMPDIR', '/tmp',
-    '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--hostname', 'labx',
+    '--chdir',
+    o.projectDir,
+    '--setenv',
+    'HOME',
+    '/home/labx',
+    '--setenv',
+    'TMPDIR',
+    '/tmp',
+    '--unshare-pid',
+    '--unshare-ipc',
+    '--unshare-uts',
+    '--hostname',
+    'labx',
   );
   // An interactive shell keeps its (dedicated) terminal for job control and dies with its connection;
   // anything else gets a new session, so it cannot inject input into a terminal it inherited (TIOCSTI)
   box.push(o.interactive ? '--die-with-parent' : '--new-session');
+
   return box;
 }
 
 /** Prefix argv so it runs isolated. Without a sandbox it is returned unchanged. */
 export function sandboxArgv(argv: string[], o: SandboxOptions): string[] {
   if (sandboxMode() !== 'bwrap') return argv;
+
   return [bwrapPath, ...boxArgs(o), '--', ...argv];
 }
 
@@ -156,12 +261,15 @@ const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 export function sandboxScript(command: string, o: SandboxOptions & { gpus?: boolean }, prefix = ''): string[] {
   const want = (config.compute.sandbox || 'auto').toLowerCase();
   const pre = prefix ? prefix + ' ' : '';
+
   if (want === 'none') return [`exec ${pre}${command}`];
+
   const lines = [
     '# LabX sandbox (bubblewrap), checked on this node',
     'if command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid --proc /proc --dev /dev true >/dev/null 2>&1; then',
     `  LABX_BOX=(bwrap ${boxArgs(o, true).map(shq).join(' ')})`,
   ];
+
   if (o.gpus) {
     lines.push(
       '  for d in /dev/nvidia*; do [ -e "$d" ] && LABX_BOX+=(--dev-bind "$d" "$d"); done',
@@ -169,7 +277,9 @@ export function sandboxScript(command: string, o: SandboxOptions & { gpus?: bool
       '  LABX_BOX+=(--ro-bind /sys /sys)',
     );
   }
+
   lines.push(`  exec ${pre}"\${LABX_BOX[@]}" -- ${command}`);
+
   if (want === 'bwrap') {
     lines.push(
       'else',
@@ -185,21 +295,45 @@ export function sandboxScript(command: string, o: SandboxOptions & { gpus?: bool
       'fi',
     );
   }
+
   return lines;
 }
 
 /** Variables user processes may inherit from the API's environment (see userEnv) */
 export function baseUserEnv(): Record<string, string> {
   const env: Record<string, string> = {};
+
   for (const k of KEEP_ENV) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+
   return env;
 }
 
-const KEEP_ENV = process.platform === 'win32'
-  ? ['PATH', 'PATHEXT', 'SystemRoot', 'SystemDrive', 'windir', 'COMSPEC', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH',
-    'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'CommonProgramFiles', 'PROCESSOR_ARCHITECTURE',
-    'NUMBER_OF_PROCESSORS', 'OS', 'PSModulePath']
-  : ['PATH', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'TZ', 'HOME', 'USER', 'LOGNAME', 'SHELL'];
+const KEEP_ENV =
+  process.platform === 'win32'
+    ? [
+        'PATH',
+        'PATHEXT',
+        'SystemRoot',
+        'SystemDrive',
+        'windir',
+        'COMSPEC',
+        'TEMP',
+        'TMP',
+        'USERPROFILE',
+        'HOMEDRIVE',
+        'HOMEPATH',
+        'APPDATA',
+        'LOCALAPPDATA',
+        'ProgramData',
+        'ProgramFiles',
+        'ProgramFiles(x86)',
+        'CommonProgramFiles',
+        'PROCESSOR_ARCHITECTURE',
+        'NUMBER_OF_PROCESSORS',
+        'OS',
+        'PSModulePath',
+      ]
+    : ['PATH', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'TZ', 'HOME', 'USER', 'LOGNAME', 'SHELL'];
 
 /**
  * Environment for user processes: only what programs need from the API's environment (never its database
@@ -207,6 +341,11 @@ const KEEP_ENV = process.platform === 'win32'
  */
 export function userEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env = baseUserEnv();
-  if (sandboxMode() === 'bwrap') { env.HOME = '/home/labx'; env.TMPDIR = '/tmp'; }
+
+  if (sandboxMode() === 'bwrap') {
+    env.HOME = '/home/labx';
+    env.TMPDIR = '/tmp';
+  }
+
   return { ...env, ...extra };
 }

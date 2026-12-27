@@ -4,19 +4,26 @@ import * as path from 'path';
 /** Load KEY=VALUE pairs from backend/.env (if present). Real environment variables win. */
 function loadDotEnv() {
   const file = path.resolve(__dirname, '..', '.env');
+
   if (!fs.existsSync(file)) return;
+
   for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+
     if (!m || line.trim().startsWith('#')) continue;
+
     const value = m[2].replace(/^["']|["']$/g, '');
+
     if (process.env[m[1]] === undefined) process.env[m[1]] = value;
   }
 }
+
 loadDotEnv();
 
 const env = (k: string, d = '') => process.env[k] ?? d;
 const num = (k: string, d: number) => (process.env[k] ? Number(process.env[k]) : d);
-const bool = (k: string, d: boolean) => (process.env[k] ? ['1', 'true', 'yes'].includes(process.env[k]!.toLowerCase()) : d);
+const bool = (k: string, d: boolean) =>
+  process.env[k] ? ['1', 'true', 'yes'].includes(process.env[k]!.toLowerCase()) : d;
 
 const dataDir = path.resolve(env('DATA_DIR', path.resolve(__dirname, '..', '..', 'data')));
 

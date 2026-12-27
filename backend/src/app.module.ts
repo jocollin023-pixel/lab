@@ -34,7 +34,8 @@ import { WorkspacesService } from './workspaces/workspaces.service';
 
 @Controller('health')
 class HealthController {
-  @Public() @Get()
+  @Public()
+  @Get()
   health() {
     return { ok: true, time: new Date().toISOString(), provider: config.compute.provider };
   }
@@ -42,23 +43,68 @@ class HealthController {
 
 const db = config.db.url
   ? { url: config.db.url }
-  : { host: config.db.host, port: config.db.port, username: config.db.user, password: config.db.password, database: config.db.name };
+  : {
+      host: config.db.host,
+      port: config.db.port,
+      username: config.db.user,
+      password: config.db.password,
+      database: config.db.name,
+    };
 
 @Global()
 @Module({
   imports: [
-    TypeOrmModule.forRoot({ type: 'postgres', ...db, entities: ALL_ENTITIES, synchronize: config.db.sync, logging: ['error'] }),
+    TypeOrmModule.forRoot({
+      type: 'postgres',
+      ...db,
+      entities: ALL_ENTITIES,
+      synchronize: config.db.sync,
+      logging: ['error'],
+    }),
     TypeOrmModule.forFeature(ALL_ENTITIES),
   ],
   controllers: [
-    HealthController, AuthController, UsersController, ProjectsController, InvitationsController, FilesController,
-    GitController, GitImportController, WorkspacesController, ExecutionController, JobsController, RegistryController,
-    ForumController, AdminController, DashboardController, NotebookKernelsController, ChatController, MyResourcesController, AdminGradesController,
+    HealthController,
+    AuthController,
+    UsersController,
+    ProjectsController,
+    InvitationsController,
+    FilesController,
+    GitController,
+    GitImportController,
+    WorkspacesController,
+    ExecutionController,
+    JobsController,
+    RegistryController,
+    ForumController,
+    AdminController,
+    DashboardController,
+    NotebookKernelsController,
+    ChatController,
+    MyResourcesController,
+    AdminGradesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
-    AuthService, EventBus, SettingsService, AuditService, NotificationsService, RealtimeGateway,
-    GitService, ProjectsService, RegistryService, ComputeService, CompletionService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway, NotebookKernelsService, ResourcesService, ChatService,
+    AuthService,
+    EventBus,
+    SettingsService,
+    AuditService,
+    NotificationsService,
+    RealtimeGateway,
+    GitService,
+    ProjectsService,
+    RegistryService,
+    ComputeService,
+    CompletionService,
+    JobsService,
+    WorkspacesService,
+    RunsService,
+    TerminalGateway,
+    CollabGateway,
+    NotebookKernelsService,
+    ResourcesService,
+    ChatService,
   ],
 })
 export class AppModule {}
