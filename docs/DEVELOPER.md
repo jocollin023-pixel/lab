@@ -294,7 +294,7 @@ default when that version is not installed.
 - The sandbox binds every available interpreter's prefix read-only (`runtimeDirs()`).
 
 **Package suggestions.** `GET /api/registry/suggest?q=` returns names from the registry's simple index (cached
-for a minute per repository and token), or a package's versions once `q` has a version operator (`numpy==1.2`). With
+for a minute per repository and token), each with its latest version (looked up in parallel, also cached a minute), or a package's versions once `q` has a version operator (`numpy==1.2`). With
 `ecosystem=node` it searches the Node.js repository instead and returns names with their latest version.
 [components/PackageInput.tsx](../frontend/src/components/PackageInput.tsx) asks for them as the user types: in the
 Environment tab (`mode="install"`, the last word of the box, picking completes it) and in the packages page search

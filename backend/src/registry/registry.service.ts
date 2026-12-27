@@ -55,6 +55,19 @@ export class RegistryService {
   /** Package names of a Python repository, per repository and token, kept for a minute (suggestions while typing) */
   private indexCache = new Map<string, { at: number; names: Promise<string[] | null> }>();
 
+  private latestCache = new Map<string, { at: number; v: Promise<string | undefined> }>();
+
+  /** Latest (non-yanked) version of a Python package, cached for a minute; undefined when it cannot be read */
+  private pythonLatest(repo: string, name: string, userId?: string, token?: string | null): Promise<string | undefined> {
+    const key = `${repo}|${token || ''}|${normalize(name)}`;
+    const hit = this.latestCache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return hit.v;
+    const v = this.pythonPackage(repo, name, userId).then((p: any) => p.latest || undefined).catch(() => undefined);
+    this.latestCache.set(key, { at: Date.now(), v });
+    if (this.latestCache.size > 2000) this.latestCache.delete(this.latestCache.keys().next().value!);
+    return v;
+  }
+
   private pythonIndex(repo: string, token: string | null): Promise<string[] | null> {
     const key = `${repo}|${token || ''}`;
     const hit = this.indexCache.get(key);
@@ -86,7 +99,8 @@ export class RegistryService {
       return { items: versions.slice(0, limit).map((v) => ({ value: `${pkg.name || name}${extras}${op}${v}`, label: v === pkg.latest ? 'latest' : undefined })) };
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(q)) return { items: [] };
-    const names = await this.pythonIndex(repo, await this.userToken(userId));
+    const token = await this.userToken(userId);
+    const names = await this.pythonIndex(repo, token);
     if (!names) return { items: [] };
     const n = normalize(q);
     const scored = names.map((name) => {
@@ -94,7 +108,10 @@ export class RegistryService {
       return { name, rank: k === n ? 0 : k.startsWith(n) ? 1 : k.includes(n) ? 2 : -1, len: k.length };
     }).filter((x) => x.rank >= 0);
     scored.sort((a, b) => a.rank - b.rank || a.len - b.len || a.name.localeCompare(b.name));
-    return { items: scored.slice(0, limit).map((x) => ({ value: x.name })) };
+    const top = scored.slice(0, limit);
+    // each name shows its latest version (looked up in parallel, cached)
+    const latest = await Promise.all(top.map((x) => this.pythonLatest(repo, x.name, userId, token)));
+    return { items: top.map((x, i) => ({ value: x.name, label: latest[i] })) };
   }
 
   /** Package names in a Node.js repository that match what is typed in the packages page search (ranked like suggestPython) */
