@@ -3,6 +3,8 @@
 # Downloaded by scripts/prepare-offline.sh into offline/wheels, installed by scripts/install-offline.sh.
 jupyter_server>=2.14,<3
 ipykernel>=6.29
+# code completion in the editor (backend/assets/complete_server.py); also comes with ipykernel
+jedi>=0.19
 numpy>=2.0
 scipy>=1.13
 pandas>=2.2

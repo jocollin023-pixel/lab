@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { AuthUser, CurrentUser } from '../common/auth';
 import { config } from '../config';
+import { CompletionService } from '../compute/completion.service';
 import { ComputeService } from '../compute/compute.service';
 import { interpreterFor, interpreters, minorOf, venvVersion } from '../compute/pythons';
 import { Project } from '../entities';
@@ -24,7 +25,33 @@ export class ExecutionController {
     private projects: ProjectsService,
     private compute: ComputeService,
     private jobs: JobsService,
+    private completion: CompletionService,
   ) {}
+
+  /* ------------------------------------------------------ code completion */
+
+  /**
+   * Names that can follow the cursor in a Python file ("numpy.arr" → array, array_equal…), from jedi resolved
+   * against the project's environment. `source` is the editor's current text (it may not be saved yet); line
+   * counts from 1, column from 0. Static analysis only: the code is not run.
+   */
+  @Post('complete')
+  async complete(@CurrentUser() cu: AuthUser, @Param('id') id: string, @Body() body: any) {
+    const a = await this.projects.require(cu, id, 'editor');
+    const source = typeof body?.source === 'string' ? body.source : '';
+    const line = Math.floor(Number(body?.line));
+    const column = Math.floor(Number(body?.column));
+    if (!(line >= 1) || !(column >= 0)) throw new BadRequestException('line and column are required');
+    const dir = this.projects.dir(id);
+    // the file's place in the project, so jedi finds its sibling modules (never a path outside the project)
+    let file: string | undefined;
+    if (typeof body?.path === 'string' && body.path) {
+      const abs = path.resolve(dir, body.path.replace(/^\/+/, ''));
+      if (abs === dir || abs.startsWith(dir + path.sep)) file = abs;
+    }
+    const items = await this.completion.complete(id, dir, this.compute.pythonFor(dir, a.project), { source, line, column, path: file });
+    return { items };
+  }
 
   /* ------------------------------------------------ interactive script runs */
 

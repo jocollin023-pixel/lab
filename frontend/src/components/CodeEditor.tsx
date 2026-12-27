@@ -14,11 +14,14 @@ import * as Y from 'yjs';
 import { useApp } from '@/lib/app-context';
 import { sharedTextExtensions } from '@/lib/cm-collab';
 import { langOf } from '@/lib/format';
+import { pythonCompletion } from '@/lib/py-complete';
 
 export interface CollabBinding { ytext: Y.Text; awareness: Awareness }
 
-export function CodeEditor({ path, value, onChange, readOnly, onSave, onRun, collab }: {
-  path: string; value?: string; onChange?: (v: string) => void; readOnly?: boolean; onSave?: () => void; onRun?: () => void;
+export function CodeEditor({ path, value, onChange, readOnly, onSave, onRun, collab, projectId }: {
+  path: string;
+  /** Python files: suggestions from the project's environment (numpy.arr → array) */
+  projectId?: string; value?: string; onChange?: (v: string) => void; readOnly?: boolean; onSave?: () => void; onRun?: () => void;
   /** live editing: the text lives in a shared Y.Text; `value`/`onChange` are not used */
   collab?: CollabBinding;
 }) {
@@ -35,10 +38,14 @@ export function CodeEditor({ path, value, onChange, readOnly, onSave, onRun, col
   // the shared text is the source of truth: start the editor from its content once
   const [initial] = useState(() => ytext?.toString() ?? value ?? '');
 
+  // server completion replaces CodeMirror's word list for Python files you can edit
+  const smart = !!projectId && !readOnly && langOf(path) === 'python';
+
   const extensions = useMemo(() => {
     const lang = langOf(path);
     const ext: any[] = [];
     if (lang === 'python') ext.push(python());
+    if (smart) ext.push(pythonCompletion({ projectId: projectId!, path }));
     else if (lang === 'markdown') ext.push(markdown());
     else if (lang === 'json') ext.push(json());
     else if (lang === 'javascript') ext.push(javascript({ typescript: /\.tsx?$/.test(path), jsx: /x$/.test(path) }));
@@ -54,7 +61,7 @@ export function CodeEditor({ path, value, onChange, readOnly, onSave, onRun, col
     }
     return ext;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, ytext, awareness, hasRun]);
+  }, [path, ytext, awareness, hasRun, smart, projectId]);
 
   return (
     <CodeMirror
@@ -66,7 +73,7 @@ export function CodeEditor({ path, value, onChange, readOnly, onSave, onRun, col
       editable={!readOnly}
       onChange={ytext ? undefined : (v) => onChange?.(v)}
       basicSetup={{
-        lineNumbers: true, foldGutter: true, highlightActiveLine: true, autocompletion: true, bracketMatching: true,
+        lineNumbers: true, foldGutter: true, highlightActiveLine: true, autocompletion: !smart, bracketMatching: true,
         closeBrackets: true, indentOnInput: true, tabSize: 4,
         // the shared document has its own undo history
         history: !ytext, historyKeymap: !ytext,

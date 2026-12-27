@@ -300,6 +300,20 @@ for a minute per repository and token), each with its latest version (looked up 
 Environment tab (`mode="install"`, the last word of the box, picking completes it) and in the packages page search
 (`mode="search"`, the whole box, picking opens the package page; Enter without a highlighted candidate still searches).
 
+**Code completion.** Typing `numpy.arr` in a Python file or notebook cell offers `array`, `array_equal`…
+[lib/py-complete.ts](../frontend/src/lib/py-complete.ts) is a CodeMirror completion source that replaces CodeMirror's word
+list (it is used again when the server cannot answer). It sends the editor's current text and cursor to
+`POST /api/projects/:id/complete` (editor access; line from 1, column from 0). A notebook cell also sends the code
+cells above it, with `%magic` and `!shell` lines blanked out, so their imports and variables are known.
+[compute/completion.service.ts](../backend/src/compute/completion.service.ts) keeps one
+[assets/complete_server.py](../backend/assets/complete_server.py) process per project, speaking JSON lines. It runs in
+the platform Python, which has jedi, inside the sandbox and with `userEnv`. jedi resolves imports against the project's
+`.venv` or its Python version (`pythonFor`). The process stays loaded, so only its first request is slow (numpy takes a
+couple of seconds). It is replaced when that interpreter changes, stopped after 10 idle minutes, and at most 40 run at
+once. jedi labels names behind lazy imports (`numpy.array`) as "module": the worker checks up to 20 such names per
+request within 0.3 s and leaves the label off the ones it cannot confirm. jedi analyses code statically; it does not
+run the user's script.
+
 [compute/sandbox.ts](../backend/src/compute/sandbox.ts) builds the bubblewrap command line:
 
 - `sandboxArgv(argv, opts)` takes `projectDir` read/write, plus extra `rw` and `ro` paths and `devices` (GPUs).

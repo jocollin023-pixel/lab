@@ -9,6 +9,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdminController, DashboardController } from './admin/admin.controller';
 import { AuthService, GlobalAuthGuard, Public } from './common/auth';
 import { EventBus } from './common/events';
+import { CompletionService } from './compute/completion.service';
 import { ComputeService } from './compute/compute.service';
 import { config } from './config';
 import { AuditService, NotificationsService, SettingsService } from './core/core.services';
@@ -57,7 +58,7 @@ const db = config.db.url
   providers: [
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
     AuthService, EventBus, SettingsService, AuditService, NotificationsService, RealtimeGateway,
-    GitService, ProjectsService, RegistryService, ComputeService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway, NotebookKernelsService, ResourcesService, ChatService,
+    GitService, ProjectsService, RegistryService, ComputeService, CompletionService, JobsService, WorkspacesService, RunsService, TerminalGateway, CollabGateway, NotebookKernelsService, ResourcesService, ChatService,
   ],
 })
 export class AppModule {}

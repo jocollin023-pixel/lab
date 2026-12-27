@@ -20,6 +20,7 @@ import { KernelClient, KernelSpec, KernelStatus } from '@/lib/kernel';
 
 interface SharedKernel { workspaceId: string; sessionId: string; kernelId: string; kernelName: string; hostId: string; hostName: string }
 import { applyOutput, CellType, newCellId } from '@/lib/notebook';
+import { pythonCompletion } from '@/lib/py-complete';
 import { Markdown } from '../Markdown';
 import { Outputs } from './Outputs';
 
@@ -380,6 +381,17 @@ export function NotebookEditor({ project, path, collab, canRun }: Props) {
     move: moveCell,
     remove: deleteCell,
     inputReply: (v) => { kernelRef.current?.inputReply(v); setInputReq(null); },
+    codeBefore: (id) => {
+      const out: string[] = [];
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr.get(i);
+        if (c.get('id') === id) break;
+        if (c.get('cell_type') === 'code') out.push((c.get('source') as Y.Text).toString());
+      }
+      return out.join('\n');
+    },
+    projectId: project.id,
+    path,
   };
   const h = useMemo<CellHandlers>(() => ({
     select: (...a) => handlers.current.select(...a),
@@ -391,7 +403,10 @@ export function NotebookEditor({ project, path, collab, canRun }: Props) {
     move: (...a) => handlers.current.move(...a),
     remove: (...a) => handlers.current.remove(...a),
     inputReply: (...a) => handlers.current.inputReply(...a),
-  }), []);
+    codeBefore: (...a) => handlers.current.codeBefore(...a),
+    projectId: project.id,
+    path,
+  }), [project.id, path]);
 
   // ---------- command-mode keys ----------
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -529,6 +544,10 @@ interface CellHandlers {
   move: (id: string, d: -1 | 1) => void;
   remove: (id: string) => void;
   inputReply: (v: string) => void;
+  /** the code of the code cells above this one (for completion) */
+  codeBefore: (id: string) => string;
+  projectId: string;
+  path: string;
 }
 
 const CellView = memo(function CellView({
@@ -568,6 +587,8 @@ const CellView = memo(function CellView({
     const atBottom = (v: EditorView) => v.state.doc.lineAt(v.state.selection.main.head).number === v.state.doc.lines;
     return [
       cell.type === 'code' ? python() : cell.type === 'markdown' ? markdown() : [],
+      // suggestions from the project's environment, knowing the imports and names of the cells above
+      cell.type === 'code' && !readOnly ? pythonCompletion({ projectId: h.projectId, path: h.path, before: () => h.codeBefore(id) }) : [],
       EditorView.lineWrapping,
       // shared text, collaborators' cursors, undo of your own changes only
       sharedTextExtensions,
@@ -585,7 +606,7 @@ const CellView = memo(function CellView({
         { key: 'ArrowDown', run: (v) => { if (!atBottom(v) || !v.state.selection.main.empty) return false; h.navigate(id, 1); return true; } },
       ])),
     ];
-  }, [cell.id, cell.type, cell.ytext, awareness, h]);
+  }, [cell.id, cell.type, cell.ytext, awareness, h, readOnly]);
 
   // CodeMirror's starting text, taken when the editor is created; afterwards the binding keeps it in step.
   // (A value that changes on every render makes CodeMirror replace its whole text, as a user edit.)
@@ -624,7 +645,7 @@ const CellView = memo(function CellView({
               readOnly={readOnly}
               editable={!readOnly}
               placeholder={cell.type === 'markdown' ? t('Markdown text… (Shift+Enter to render)') : ''}
-              basicSetup={{ highlightSpecialChars: false, lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, autocompletion: true, bracketMatching: true, closeBrackets: true, indentOnInput: true, tabSize: 4, history: false, historyKeymap: false }}
+              basicSetup={{ highlightSpecialChars: false, lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, autocompletion: cell.type !== 'code' || readOnly, bracketMatching: true, closeBrackets: true, indentOnInput: true, tabSize: 4, history: false, historyKeymap: false }}
             />
           </div>
         ) : (

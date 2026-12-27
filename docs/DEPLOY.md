@@ -488,6 +488,7 @@ Running jobs survive the API restart. Notebook users may need to reconnect their
 | Notebook says *kernel disconnected* | Same as above for `/jupyter/`. Also check `JUPYTER_BIN` and `journalctl -u labx-api` |
 | Slurm job fails at once with exit code 98 | bubblewrap is missing or cannot create namespaces on that node (§12, step 4) |
 | Notebook kernel server never starts | `JUPYTER_BIN` is wrong or `jupyter_server`/`ipykernel` is missing in `/opt/labx/python`. With Slurm, the job is pending (`squeue`) or nodes cannot reach `DATA_DIR` |
+| No code suggestions in the editor, only words from the file | `jedi` is missing in `/opt/labx/python` (it is in `offline/requirements-workspace.txt` and comes with `ipykernel`). `journalctl -u labx-api` shows "completion worker exited" with the reason |
 | "Resource limit reached" right away | The user's grade totals are used by other kernels or jobs. They can stop them on the Resources page, or an admin raises the grade |
 | "Storage limit exceeded" | Delete files or raise the grade's storage. The value is re-measured every 30 s |
 | No GPUs listed | `nvidia-smi` fails as `labx`, `GPU_SUPPORT=none`, or the GPU is not on the API host (local provider) |

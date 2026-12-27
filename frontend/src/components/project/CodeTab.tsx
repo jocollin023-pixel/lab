@@ -300,11 +300,11 @@ export function CodeTab({ project, initialFile, onActiveFile }: { project: any; 
                     {cur.collab?.status === 'gone' && <div className="alert err live-fallback">{t('This file was deleted or renamed. Live editing stopped.')}</div>}
                     {cur.kind === 'text' && cur.live === 'connecting' && <div className="editor-loading"><span className="spinner" /></div>}
                     {cur.kind === 'text' && isLive(cur) && (
-                      <CodeEditor key={`live:${cur.path}`} path={cur.path} collab={{ ytext: cur.collab!.doc.getText('source'), awareness: cur.collab!.awareness }}
+                      <CodeEditor key={`live:${cur.path}`} path={cur.path} projectId={project.id} collab={{ ytext: cur.collab!.doc.getText('source'), awareness: cur.collab!.awareness }}
                         readOnly={cur.collab!.readOnly || cur.collab!.status === 'gone'} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />
                     )}
-                    {cur.kind === 'text' && !cur.live && <CodeEditor path={cur.path} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
-                    {cur.kind === 'text' && cur.live === 'failed' && <CodeEditor key={`rest:${cur.path}`} path={cur.path} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
+                    {cur.kind === 'text' && !cur.live && <CodeEditor path={cur.path} projectId={project.id} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
+                    {cur.kind === 'text' && cur.live === 'failed' && <CodeEditor key={`rest:${cur.path}`} path={cur.path} projectId={project.id} value={cur.content} onChange={canEdit ? setContent : undefined} readOnly={!canEdit} onSave={() => save()} onRun={isPy && canRun ? startRun : undefined} />}
                     {cur.kind === 'image' && <div className="image-preview"><img src={`/api/projects/${pid}/files/raw${q({ path: cur.path })}`} alt={cur.path} /></div>}
                     {cur.kind === 'binary' && <Empty title={t('Binary file')}><a className="btn" href={`/api/projects/${pid}/files/raw${q({ path: cur.path, download: 1 })}`}><Download size={14} /> {t('Download')}</a></Empty>}
                     {cur.kind === 'notebook' && cur.live === 'connecting' && <div className="editor-loading"><span className="spinner" /></div>}
