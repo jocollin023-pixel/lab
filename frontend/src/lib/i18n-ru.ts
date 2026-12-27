@@ -803,4 +803,11 @@ export const ru: Record<string, string> = {
   'Exit full screen (Esc)': 'Выйти из полноэкранного режима (Esc)',
   'Full screen': 'Во весь экран',
   'Update requirements.txt': 'Обновлять requirements.txt',
+  'Uninstalling…': 'Удаление…',
+  'Uninstall {p}': 'Удалить {p}',
+  'platform': 'платформа',
+  'Comes with the platform\'s Python, not installed in this project\'s environment': 'Входит в Python платформы, а не в окружение этого проекта',
+  'These packages come with the platform. Create the project environment to install and uninstall packages of your own.': 'Эти пакеты входят в состав платформы. Создайте окружение проекта, чтобы устанавливать и удалять собственные пакеты.',
+  'required': 'обязателен',
+  'The environment needs pip to install and uninstall packages': 'pip нужен окружению для установки и удаления пакетов',
 };

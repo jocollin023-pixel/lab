@@ -626,3 +626,6 @@ img.avatar { object-fit: cover; background: var(--bg-soft, var(--border)); }
 .project-row-stats { display: inline-flex; gap: 12px; white-space: nowrap; }
 .project-row-ago { min-width: 84px; text-align: right; }
 @media (max-width: 760px) { .project-row { grid-template-columns: 24px minmax(0, 1fr); } .project-row-owner, .project-row-stats { grid-column: 2; } }
+
+/* installed packages: uninstall button or the platform badge, right-aligned */
+.pkg-action { text-align: right; white-space: nowrap; width: 1%; }

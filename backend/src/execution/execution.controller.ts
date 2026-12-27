@@ -106,9 +106,15 @@ export class ExecutionController {
     const run = (args: string[]) => new Promise<string>((resolve) => {
       execFile(python, args, { cwd: dir, timeout: 20_000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => resolve(err ? '' : out));
     });
-    const [version, list] = await Promise.all([run(['--version']), run(['-m', 'pip', 'list', '--format=json', '--disable-pip-version-check'])]);
-    let packages: { name: string; version: string }[] = [];
+    // --local: only what is installed in the project's .venv (the rest comes from the platform Python and cannot be
+    // uninstalled from the project)
+    const pipList = (local: boolean) => run(['-m', 'pip', 'list', '--format=json', '--disable-pip-version-check', ...(local ? ['--local'] : [])]);
+    const [version, list, localList] = await Promise.all([run(['--version']), pipList(false), hasVenv ? pipList(true) : Promise.resolve('[]')]);
+    let packages: { name: string; version: string; scope?: 'project' | 'platform' }[] = [];
     try { packages = JSON.parse(list); } catch {}
+    let local = new Set<string>();
+    try { local = new Set((JSON.parse(localList) as { name: string }[]).map((p) => p.name.toLowerCase())); } catch {}
+    packages = packages.map((p) => ({ ...p, scope: local.has(p.name.toLowerCase()) ? 'project' : 'platform' }));
     let requirements = '';
     if (files.includes('requirements.txt')) requirements = fs.readFileSync(path.join(dir, 'requirements.txt'), 'utf8');
     const v = this.versionState(dir, a.project);
@@ -154,6 +160,8 @@ export class ExecutionController {
     const a = await this.projects.requireExecute(cu, id);
     const pkgs = String(body.packages || '').split(/[\s,]+/).filter(Boolean);
     if (!pkgs.length || pkgs.some((p) => !PKG_RE.test(p))) throw new BadRequestException('Invalid package specification');
+    // without pip the environment could not install (or uninstall) anything any more
+    if (body.uninstall && pkgs.some((p) => p.toLowerCase() === 'pip')) throw new BadRequestException('pip cannot be uninstalled: the environment needs it');
     const dir = this.projects.dir(id);
     const steps: string[] = [];
     if (!this.compute.hasVenv(dir)) steps.push(`${shWord(interpreterFor(a.project).path)} -m venv --system-site-packages .venv`);

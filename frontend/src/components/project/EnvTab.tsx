@@ -12,6 +12,8 @@ export function EnvTab({ project }: { project: any }) {
   const act = useAction();
   const [env, setEnv] = useState<any>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  // packages with an uninstall job running (cleared when the list is reloaded after the job)
+  const [removing, setRemoving] = useState<Set<string>>(new Set());
   const [pkgs, setPkgs] = useState('');
   const [save, setSave] = useState(true);
   const [filter, setFilter] = useState('');
@@ -29,7 +31,13 @@ export function EnvTab({ project }: { project: any }) {
   };
   const install = async (uninstall = false, names?: string) => {
     const j = await act(() => api.post(`/projects/${project.id}/environment/install`, { packages: names ?? pkgs, save, uninstall }));
-    if (j) { setJobId(j.id); setPkgs(''); }
+    if (j) { setJobId(j.id); if (!uninstall) setPkgs(''); }
+    return !!j;
+  };
+  const uninstallOne = async (name: string) => {
+    if (!confirm(t('Uninstall {p}?', { p: name }))) return;
+    setRemoving((s) => new Set(s).add(name));
+    if (!(await install(true, name))) setRemoving((s) => { const n = new Set(s); n.delete(name); return n; });
   };
 
   // Switching the Python version rebuilds the project's .venv with that interpreter
@@ -83,7 +91,7 @@ export function EnvTab({ project }: { project: any }) {
               {env.hasVenv && <button className="btn" onClick={() => confirm(t('Delete and recreate the project environment?')) && sync(true)}>{t('Recreate from scratch')}</button>}
             </div>
           ) : <div className="muted small">{t('You need execute permission to manage the environment.')}</div>}
-          {jobId && <InlineJob jobId={jobId} onDone={load} />}
+          {jobId && <InlineJob jobId={jobId} onDone={() => { setRemoving(new Set()); load(); }} />}
         </div>
       </div>
 
@@ -103,6 +111,9 @@ export function EnvTab({ project }: { project: any }) {
           <h3>{t('Installed packages')} <span className="badge">{env.packages?.length || 0}</span></h3>
           <div className="actions"><input placeholder={t('Filter…')} value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 200, height: 28 }} /></div>
         </div>
+        {!env.hasVenv && (env.packages?.length || 0) > 0 && (
+          <div className="alert info" style={{ margin: 12 }}>{t('These packages come with the platform. Create the project environment to install and uninstall packages of your own.')}</div>
+        )}
         <div className="table-wrap" style={{ maxHeight: 420, overflow: 'auto' }}>
           <table className="table">
             <thead><tr><th>{t('Package')}</th><th>{t('Version')}</th><th /></tr></thead>
@@ -111,7 +122,17 @@ export function EnvTab({ project }: { project: any }) {
                 <tr key={p.name}>
                   <td className="mono small">{p.name}</td>
                   <td className="mono small">{p.version}</td>
-                  <td style={{ textAlign: 'right' }}>{can && env.hasVenv && <button className="btn sm ghost icon" title={t('Uninstall')} onClick={() => confirm(t('Uninstall {p}?', { p: p.name })) && install(true, p.name)}><Trash2 size={13} /></button>}</td>
+                  <td className="pkg-action">
+                    {p.scope === 'project' && p.name.toLowerCase() === 'pip' ? (
+                      <span className="badge" title={t('The environment needs pip to install and uninstall packages')}>{t('required')}</span>
+                    ) : p.scope === 'project' ? (
+                      can && (removing.has(p.name)
+                        ? <span className="muted small"><span className="spinner" style={{ width: 11, height: 11, verticalAlign: -1 }} /> {t('Uninstalling…')}</span>
+                        : <button className="btn sm ghost danger" onClick={() => uninstallOne(p.name)} title={t('Uninstall {p}', { p: p.name })}><Trash2 size={13} /> {t('Uninstall')}</button>)
+                    ) : (
+                      <span className="badge" title={t("Comes with the platform's Python, not installed in this project's environment")}>{t('platform')}</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
