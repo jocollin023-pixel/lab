@@ -98,6 +98,8 @@ export class WorkspacesService implements OnModuleInit {
           JUPYTER_CONFIG_DIR: path.join(wsDir, 'config'),
           IPYTHONDIR: path.join(wsDir, 'ipython'),
           LABX_WORKSPACE_ID: ws.id,
+          // notebooks draw figures under the cell (scripts and jobs keep the file-only Agg backend)
+          MPLBACKEND: 'module://matplotlib_inline.backend_inline',
         }),
       });
       await this.repo.update(ws.id, { externalId: r.externalId, host: r.host ?? null, port: r.port ?? null });
