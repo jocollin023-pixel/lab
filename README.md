@@ -13,7 +13,7 @@ dark and light themes, and English or Russian; only an administrator can change 
 
 **Guides:** [docs/DEPLOY.md](docs/DEPLOY.md) (offline installation, nginx, sandbox, limits, GPUs, Slurm, backups,
 upgrades, troubleshooting) · Ubuntu install scripts: [single server](docs/DEPLOY-UBUNTU-SINGLE.md),
-[cluster with Slurm](docs/DEPLOY-UBUNTU-CLUSTER.md) · [docs/DEVELOPER.md](docs/DEVELOPER.md) (architecture, code layout, conventions,
+[cluster with Slurm](docs/DEPLOY-UBUNTU-CLUSTER.md) · [docs/LEARN-NEXT-NEST.md](docs/LEARN-NEXT-NEST.md) (learn Next.js and NestJS with this project, step by step) · [docs/DEVELOPER.md](docs/DEVELOPER.md) (architecture, code layout, conventions,
 testing, recipes) · [docs/NOTEBOOK-GIT.md](docs/NOTEBOOK-GIT.md) (how notebook outputs are kept out of git).
 
 ```
