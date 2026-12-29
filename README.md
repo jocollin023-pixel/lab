@@ -56,7 +56,7 @@ frontend/   Next.js 14 app router UI (TypeScript, CodeMirror, xterm.js)
 deploy/     nginx and systemd units
 scripts/    gateway.mjs (dev single-origin proxy), smoke-test.mjs, check-i18n.cjs, md-to-html.mjs (docs as HTML), prepare/install-offline.sh
 docs/       DEPLOY.md (operators), DEPLOY-UBUNTU-SINGLE.md / DEPLOY-UBUNTU-CLUSTER.md (Ubuntu scripts), DEVELOPER.md (contributors), NOTEBOOK-GIT.md (notebook output stripping)
-offline/    requirements-workspace.txt; filled by prepare-offline.sh (npm-cache, node, wheels; git-ignored)
+offline/    requirements-workspace.txt; npm packages, Node.js, Python and wheels for installing without internet (refreshed by prepare-offline.sh)
 data/       runtime data in development (projects, jobs, workspaces; git-ignored)
 ```
 
@@ -110,12 +110,24 @@ node scripts/smoke-test.mjs http://localhost:3000     # 44 checks: auth, files, 
 
 ## Offline installation
 
-1. On a machine **with** internet access (Linux x86_64, Node 20, Python 3.12), run:
+**On Ubuntu 24.04**, one script installs everything, including PostgreSQL and nginx:
+
+```bash
+git clone <your LabX repository> labx && cd labx
+sudo deploy/ubuntu/install-single-node.sh --domain labx.example.org
+```
+
+Only the Ubuntu packages come from outside the repository. For a server with no internet access or local mirror,
+see [DEPLOY-UBUNTU-SINGLE.md](docs/DEPLOY-UBUNTU-SINGLE.md); for a cluster, [DEPLOY-UBUNTU-CLUSTER.md](docs/DEPLOY-UBUNTU-CLUSTER.md).
+
+**On other Linux systems:**
+
+1. The repository already contains `offline/`. To refresh it after changing dependencies, on a machine **with** internet access (Linux x86_64, Node 20, Python 3.12), run:
    ```bash
    ./scripts/prepare-offline.sh
    ```
-   This fills `offline/`:
-   - `npm-cache/`: every npm package, including the Linux SWC compiler for Next.js.
+   This updates `offline/`:
+   - `npm/`: every npm package, including the Linux SWC compiler for Next.js.
    - `node/`: the Node 20 runtime.
    - `wheels/`: Python 3.12 manylinux wheels for the notebook kernel server and the scientific stack (`offline/requirements-workspace.txt`).
 2. Copy the whole folder to the server.

@@ -7,7 +7,7 @@
 #   ROLE=single deploy/ubuntu/prepare-bundle.sh  # skip Slurm/NFS packages
 #
 # Result: ../labx-offline-<codename>.tgz containing the repository plus
-#   offline/npm-cache, offline/node, offline/wheels   (scripts/prepare-offline.sh)
+#   offline/npm, offline/node, offline/wheels         (scripts/prepare-offline.mjs)
 #   offline/debs/<codename>/                          .deb packages with all dependencies + apt index
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -27,11 +27,10 @@ mkdir -p "$OFF/node"
 NODE_TGZ="node-v$NODE_VERSION-linux-x64.tar.xz"
 [ -f "$OFF/node/$NODE_TGZ" ] || curl -fL -o "$OFF/node/$NODE_TGZ" "https://nodejs.org/dist/v$NODE_VERSION/$NODE_TGZ"
 mkdir -p "$WORK/node" && tar -xJf "$OFF/node/$NODE_TGZ" -C "$WORK/node" --strip-components=1
-python3.12 -m venv "$WORK/py"                       # pip without touching the system Python (PEP 668)
-export PATH="$WORK/node/bin:$WORK/py/bin:$PATH"
+export PATH="$WORK/node/bin:$PATH"
 
-step "npm packages, Node runtime and Python wheels (scripts/prepare-offline.sh)"
-NODE_VERSION="$NODE_VERSION" "$BUNDLE/scripts/prepare-offline.sh"
+step "npm packages, Node runtime and Python wheels (scripts/prepare-offline.mjs)"
+TARGETS=linux NODE_VERSION="$NODE_VERSION" node "$BUNDLE/scripts/prepare-offline.mjs"
 
 # ---- Ubuntu packages ----------------------------------------------------------------------------------------------
 BASE="bubblewrap python3.12 python3.12-venv apparmor util-linux curl ca-certificates sudo"
@@ -69,7 +68,7 @@ N="$(basename "$BUNDLE")"
 tar czf "$OUT" -C "$(dirname "$BUNDLE")" \
   --exclude="$N/backend/node_modules" --exclude="$N/frontend/node_modules" --exclude="$N/frontend/.next" \
   --exclude="$N/backend/dist" --exclude="$N/.git" --exclude="$N/backend/.env" --exclude="$N/data" \
-  --exclude="$N/backend/data" --exclude="$N/offline/*.tgz" \
+  --exclude="$N/backend/data" --exclude="$N/offline/python" --exclude="$N/offline/node/*-win-*" \
   "$N"
 ls -lh "$OUT"
 echo

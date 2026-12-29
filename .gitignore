@@ -20,9 +20,8 @@ frontend/next-env.d.ts
 # Runtime data (projects, jobs, workspaces, attachments)
 data/
 
-# Offline bundles (large; rebuilt with scripts/prepare-offline.sh)
+# Offline bundle parts that are not committed (offline/npm, node, wheels and python are)
 offline/npm-cache/
-
 offline/debs/
 offline/*.tgz
 

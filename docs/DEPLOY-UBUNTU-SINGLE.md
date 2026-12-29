@@ -64,6 +64,16 @@ You need it once per LabX release. It needs:
 
 ## 3. Build the offline bundle
 
+**Skip this section if the server can reach the Ubuntu archive or a local mirror.** The repository already contains
+the npm packages, Node.js and the Python wheels, so a clone is enough:
+
+```bash
+git clone <your LabX repository> labx && cd labx
+sudo deploy/ubuntu/install-single-node.sh --domain labx.example.org
+```
+
+For a server with no network, build a bundle that also contains the Ubuntu packages.
+
 On the preparation machine:
 
 ```bash
@@ -78,7 +88,7 @@ the Ubuntu codename; 22.04 gives `jammy`. The bundle contains:
 | Folder | Content |
 |---|---|
 | `offline/node/` | Node.js 20 for Linux |
-| `offline/npm-cache/` | every npm package of the API and the UI |
+| `offline/npm/` | every npm package of the API and the UI |
 | `offline/wheels/` | Python 3.12 wheels for the workspace interpreter |
 | `offline/debs/<codename>/` | PostgreSQL, nginx, bubblewrap, Python 3.12, git, polkit and Redis, with all their dependencies, as a local apt repository |
 

@@ -21,8 +21,8 @@ install_platform() {
   ensure_labx_user "${LABX_UID:-}" "${LABX_GID:-}"
 
   step "LabX application (scripts/install-offline.sh)"
-  for d in npm-cache node wheels; do [ -d "$BUNDLE/offline/$d" ] || die "offline/$d is missing: build the bundle with deploy/ubuntu/prepare-bundle.sh"; done
-  LABX_INSTALLER=ubuntu PREFIX="$PREFIX" "$BUNDLE/scripts/install-offline.sh"
+  for d in npm node wheels; do [ -d "$BUNDLE/offline/$d" ] || die "offline/$d is missing: build the bundle with deploy/ubuntu/prepare-bundle.sh"; done
+  LABX_INSTALLER=ubuntu PREFIX="$PREFIX" bash "$BUNDLE/scripts/install-offline.sh"
 
   step "Configuration ($ENV_FILE)"
   local db_pw admin_pw new_admin="" use_mysql=""
@@ -92,8 +92,7 @@ install_platform() {
   fi
 
   if [ -n "$new_admin" ]; then
-    umask 077
-    cat > "$CRED_FILE" <<EOF
+    (umask 077; cat > "$CRED_FILE") <<EOF
 LabX  $SCHEME://$DOMAIN
 Administrator:  $ADMIN_USER
 Password:       $admin_pw

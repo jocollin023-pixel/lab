@@ -36,14 +36,15 @@ polkit_pkg() { if [ "$OS_VERSION" = 22.04 ]; then echo policykit-1; else echo po
 # is the ONLY source apt uses, so no network is touched. Set APT_SOURCE=system to use the machine's own
 # sources instead (for example a local Ubuntu mirror).
 APT_SOURCE="${APT_SOURCE:-auto}"
-APT_OPTS=()
+APT_OPTS=(-o "DPkg::Lock::Timeout=300")      # a new server may still be running its first automatic upgrade
 setup_apt() {
   local repo="$BUNDLE/offline/debs/$OS_CODENAME"
   if [ "$APT_SOURCE" != system ] && [ -f "$repo/Packages.gz" ]; then
     step "Offline apt repository: $repo"
     local list=/etc/apt/sources.list.d/labx-offline.list
     echo "deb [trusted=yes] file:$repo ./" > "$list"
-    APT_OPTS=(-o "Dir::Etc::sourcelist=$list" -o "Dir::Etc::sourceparts=-" -o "APT::Get::List-Cleanup=0")
+    # Sandbox::User: the bundle is often under /root, which the _apt user cannot read
+    APT_OPTS+=(-o "APT::Sandbox::User=root" -o "Dir::Etc::sourcelist=$list" -o "Dir::Etc::sourceparts=-" -o "APT::Get::List-Cleanup=0")
     apt-get "${APT_OPTS[@]}" update -qq
   elif [ "$APT_SOURCE" = offline ]; then
     die "no offline packages in $repo (run deploy/ubuntu/prepare-bundle.sh on a connected Ubuntu $OS_VERSION machine)"
@@ -53,7 +54,8 @@ setup_apt() {
   fi
 }
 apt_install() {
-  DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "$@"
+  DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "$@" ||
+    die "apt could not install the packages above. Without internet access or a local mirror, build the bundle with deploy/ubuntu/prepare-bundle.sh"
 }
 
 # ---- .env editing ---------------------------------------------------------------------------------------------

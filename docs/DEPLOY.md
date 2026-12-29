@@ -109,7 +109,7 @@ tar czf labx-offline.tgz -C .. labx
 
 | Folder | Content |
 |---|---|
-| `offline/npm-cache/` | every npm package for both apps, including the Linux SWC compiler used by Next.js |
+| `offline/npm/` | every npm package for both apps, including the Linux SWC compiler used by Next.js |
 | `offline/node/` | the Node.js 20 Linux runtime tarball (`NODE_VERSION`, default 20.18.1) |
 | `offline/wheels/` | Python 3.12 manylinux wheels: the notebook kernel server (`jupyter_server`, `ipykernel`) and the scientific stack. Add `EXTRA_PYTHON_VERSIONS="3.11 3.13"` to also fetch them for other versions (§6) |
 
@@ -521,5 +521,5 @@ Running jobs survive the API restart. Notebook users may need to reconnect their
 | No GPUs listed | `nvidia-smi` fails as `labx`, `GPU_SUPPORT=none`, or the GPU is not on the API host (local provider) |
 | CPU limit not applied | `LOCAL_LIMITS=prlimit` (memory only), or the polkit rule for `systemd-run` is missing (§10) |
 | Login works on HTTP but not HTTPS (or the reverse) | `COOKIE_SECURE` does not match the scheme |
-| `npm ci --offline` fails with `ENOTCACHED` | The bundle was prepared for another version or platform. Re-run `prepare-offline.sh` on Linux x86_64 |
+| `package(s) have no tarball in offline/npm` | A dependency changed after the bundle was made. Run `prepare-offline.sh` again |
 | Too many registration attempts (HTTP 429) | Limit of 10 registrations per IP per hour. Wait, or restart the API |
