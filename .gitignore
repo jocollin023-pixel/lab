@@ -22,8 +22,7 @@ data/
 
 # Offline bundles (large; rebuilt with scripts/prepare-offline.sh)
 offline/npm-cache/
-offline/wheels/
-offline/node/
+
 offline/debs/
 offline/*.tgz
 

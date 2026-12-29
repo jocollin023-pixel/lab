@@ -195,8 +195,11 @@ async function downloadWheels() {
   const requirements = path.join(OFF, 'requirements-workspace.txt');
 
   try {
-    // pip and uv in a private environment: the system Python is not touched (PEP 668)
-    run(PYTHON, ['-m', 'venv', work]);
+    // pip and uv in a private environment: the system Python is not touched (PEP 668).
+    // Created from the base interpreter: a venv made from inside another venv fails on Windows.
+    const basePython = run(PYTHON, ['-c', 'import sys; print(getattr(sys, "_base_executable", sys.executable))'], { capture: true }).trim();
+
+    run(basePython, ['-m', 'venv', work]);
     run(venvPython, ['-m', 'pip', 'install', '--quiet', '--upgrade', 'pip', `uv==${UV_VERSION}`]);
     fs.mkdirSync(WHEEL_DIR, { recursive: true });
 
