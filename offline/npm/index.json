@@ -359,6 +359,10 @@
   "file": "available-typed-arrays-1.0.7.tgz",
   "integrity": "sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ=="
  },
+ "https://registry.npmjs.org/aws-ssl-profiles/-/aws-ssl-profiles-1.1.2.tgz": {
+  "file": "aws-ssl-profiles-1.1.2.tgz",
+  "integrity": "sha512-NZKeq9AfyQvEeNlN0zSYAaWrmBffJh3IELMZfRpJVWgrpEbtEpnjvzqBPf+mxoI287JohRDoa+/nsfqqiZmF6g=="
+ },
  "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz": {
   "file": "balanced-match-1.0.2.tgz",
   "integrity": "sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw=="
@@ -751,6 +755,10 @@
   "file": "function-bind-1.1.2.tgz",
   "integrity": "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA=="
  },
+ "https://registry.npmjs.org/generate-function/-/generate-function-2.3.1.tgz": {
+  "file": "generate-function-2.3.1.tgz",
+  "integrity": "sha512-eeB5GfMNeevm/GRYq20ShmsaGcmI81kIX2K9XQx5miC8KdHaC6Jm0qQ8ZNeGOi7wYB8OsdxKs+Y2oVuTFuVwKQ=="
+ },
  "https://registry.npmjs.org/get-caller-file/-/get-caller-file-2.0.5.tgz": {
   "file": "get-caller-file-2.0.5.tgz",
   "integrity": "sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg=="
@@ -867,6 +875,10 @@
   "file": "is-number-7.0.0.tgz",
   "integrity": "sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng=="
  },
+ "https://registry.npmjs.org/is-property/-/is-property-1.0.2.tgz": {
+  "file": "is-property-1.0.2.tgz",
+  "integrity": "sha512-Ks/IoX00TtClbGQr4TWXemAnktAQvYB7HzcCxDGqEZU6oCmb2INHuOoKxbtR+HFkmYWBKv/dOZtGRiAjDhj92g=="
+ },
  "https://registry.npmjs.org/is-typed-array/-/is-typed-array-1.1.15.tgz": {
   "file": "is-typed-array-1.1.15.tgz",
   "integrity": "sha512-p3EcsicXjit7SaskXHs1hA91QxgTw46Fv6EFKKGS5DRFLD8yKnohjF3hxoju94b/OcMZoQukzpPpBE9uLVKzgQ=="
@@ -979,9 +991,17 @@
   "file": "lodash.once-4.1.1.tgz",
   "integrity": "sha512-Sb487aTOCr9drQVL8pIxOzVhafOjZN9UU54hiN8PU3uAiSV7lx1yYNpbNmex2PK6dSJoNTSJUUswT651yww3Mg=="
  },
+ "https://registry.npmjs.org/long/-/long-5.3.2.tgz": {
+  "file": "long-5.3.2.tgz",
+  "integrity": "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA=="
+ },
  "https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz": {
   "file": "lru-cache-10.4.3.tgz",
   "integrity": "sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ=="
+ },
+ "https://registry.npmjs.org/lru.min/-/lru.min-1.1.5.tgz": {
+  "file": "lru.min-1.1.5.tgz",
+  "integrity": "sha512-5J9ysMYUpYIg9RF2vJpy9SinEmSviFSe0GyPpCQ4L5QSkLAgeLXlTAOu2ZwWUU5m+0SBl6gUU1R1ZQB3aKypfA=="
  },
  "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz": {
   "file": "math-intrinsics-1.1.0.tgz",
@@ -1046,6 +1066,14 @@
  "https://registry.npmjs.org/multer/-/multer-1.4.5-lts.1.tgz": {
   "file": "multer-1.4.5-lts.1.tgz",
   "integrity": "sha512-ywPWvcDMeH+z9gQq5qYHCCy+ethsk4goepZ45GLD63fOu0YcNecQxi64nDs3qluZB+murG3/D4dJ7+dGctcCQQ=="
+ },
+ "https://registry.npmjs.org/mysql2/-/mysql2-3.27.0.tgz": {
+  "file": "mysql2-3.27.0.tgz",
+  "integrity": "sha512-KpQtTHxL5zxnAgkxeTGxqD7IJozLIXleWLXw814ic07jY/+1N6r2CFjdvzdwGmN8hmKRbkFzWSPigEhpubliLw=="
+ },
+ "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.4.tgz": {
+  "file": "iconv-lite-0.7.4.tgz",
+  "integrity": "sha512-JIWRI772uq3lLY2dGXobofJrNapseScFiTWtnDpC4PP+QnoFjP6AFx0xgTofV5NWnK8U3ZxapTj7HV6jOumurA=="
  },
  "https://registry.npmjs.org/mz/-/mz-2.7.0.tgz": {
   "file": "mz-2.7.0.tgz",
@@ -1346,6 +1374,10 @@
  "https://registry.npmjs.org/debug/-/debug-4.3.7.tgz": {
   "file": "debug-4.3.7.tgz",
   "integrity": "sha512-Er2nc/H7RrMXZBFCEim6TCmMk02Z8vLC2Rbi1KEBggpo0fS6l0S1nnapwmIi3yW/+GOJap1Krg4w0Hg80oCqgQ=="
+ },
+ "https://registry.npmjs.org/sql-escaper/-/sql-escaper-1.10.6.tgz": {
+  "file": "sql-escaper-1.10.6.tgz",
+  "integrity": "sha512-ayQ91lFQje78cQMzDTJnJiFIQ3qP/VCKOhvIobRibXZ1jKdkRdi9Wvwa+iecG3dXjvB3L3Fce9SVBSTiQppYLA=="
  },
  "https://registry.npmjs.org/standard-as-callback/-/standard-as-callback-2.1.0.tgz": {
   "file": "standard-as-callback-2.1.0.tgz",

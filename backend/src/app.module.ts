@@ -14,6 +14,7 @@ import { ComputeService } from './compute/compute.service';
 import { config } from './config';
 import { AuditService, NotificationsService, SettingsService } from './core/core.services';
 import { RealtimeGateway } from './core/realtime.gateway';
+import { databaseOptions } from './database';
 import { ALL_ENTITIES } from './entities';
 import { ExecutionController } from './execution/execution.controller';
 import { RunsService } from './execution/runs.service';
@@ -41,28 +42,9 @@ class HealthController {
   }
 }
 
-const db = config.db.url
-  ? { url: config.db.url }
-  : {
-      host: config.db.host,
-      port: config.db.port,
-      username: config.db.user,
-      password: config.db.password,
-      database: config.db.name,
-    };
-
 @Global()
 @Module({
-  imports: [
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      ...db,
-      entities: ALL_ENTITIES,
-      synchronize: config.db.sync,
-      logging: ['error'],
-    }),
-    TypeOrmModule.forFeature(ALL_ENTITIES),
-  ],
+  imports: [TypeOrmModule.forRoot(databaseOptions()), TypeOrmModule.forFeature(ALL_ENTITIES)],
   controllers: [
     HealthController,
     AuthController,

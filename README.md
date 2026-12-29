@@ -50,7 +50,7 @@ browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend 
 ## Repository layout
 
 ```
-backend/    NestJS API (TypeORM/PostgreSQL, socket.io, Jupyter proxy, compute providers)
+backend/    NestJS API (TypeORM with PostgreSQL or MySQL, socket.io, Jupyter proxy, compute providers)
   assets/job_runner.py   wrapper that runs every batch job and records status/logs
 frontend/   Next.js 14 app router UI (TypeScript, CodeMirror, xterm.js)
 deploy/     nginx and systemd units
@@ -64,7 +64,7 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 
 - Node.js **20** (the code is not tested on newer versions). All npm versions are pinned in the lockfiles.
 - Python **3.12**, with `jupyter_server` and `ipykernel` installed for notebook kernels.
-- PostgreSQL 14 or newer. The database must use `UTF8` encoding.
+- PostgreSQL 14 or newer (the database must use `UTF8` encoding), or MySQL 8. MariaDB is not supported.
 - git.
 - Linux: **bubblewrap** (`bwrap`, package `bubblewrap`) to isolate user code. Without it the terminal is turned off.
 - Optional:
@@ -78,6 +78,7 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 ```bash
 # 1. Database
 createdb -E UTF8 -T template0 labx        # or: CREATE DATABASE labx ENCODING 'UTF8' TEMPLATE template0;
+#   or MySQL 8: CREATE DATABASE labx; and DB_TYPE=mysql, DB_PORT=3306 in backend/.env
 
 # 2. Workspace interpreter with the notebook kernel server (Python 3.12)
 python3.12 -m venv data/python
@@ -145,7 +146,8 @@ See [backend/.env.example](backend/.env.example). The most important settings:
 | Variable | Meaning |
 |---|---|
 | `PUBLIC_URL` | External origin, for example `https://labx.example.org` |
-| `DB_*` / `DATABASE_URL` | PostgreSQL connection |
+| `DB_TYPE` | `postgres` (default) or `mysql` |
+| `DB_*` / `DATABASE_URL` | Database connection |
 | `DB_SYNC` | Auto-create and update the schema. Keep it on for the first start, then optionally turn it off |
 | `JWT_SECRET`, `COOKIE_SECURE` | Session signing; set `COOKIE_SECURE=true` behind HTTPS |
 | `DATA_DIR` | Projects, job and workspace directories. Use a **shared filesystem** with Slurm |

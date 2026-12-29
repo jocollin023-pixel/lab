@@ -266,9 +266,10 @@ export class AdminController {
       this.jobs
         .createQueryBuilder('j')
         .select('j.status', 'status')
-        .addSelect('COUNT(*)::int', 'count')
+        .addSelect('COUNT(*)', 'count')
         .groupBy('j.status')
-        .getRawMany(),
+        .getRawMany()
+        .then((rows) => rows.map((row) => ({ status: row.status, count: Number(row.count) }))),
     ]);
     let nodes: any[] = [];
     let nodeError = '';

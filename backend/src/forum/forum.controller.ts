@@ -25,6 +25,7 @@ import { AuthUser, CurrentUser, Public, Roles } from '../common/auth';
 import { pageParams, randomToken, rateLimit, TooManyRequestsException } from '../common/util';
 import { config } from '../config';
 import { AuditService, NotificationsService, SettingsService } from '../core/core.services';
+import { isMysql } from '../database';
 import { ForumCategory, ForumPost, ForumReply, ForumTag, Project, Report, User, Vote } from '../entities';
 import { publicUser } from '../users/users.controller';
 
@@ -90,9 +91,18 @@ export class ForumController {
   @Public()
   @Get('tags')
   async popularTags() {
-    return this.ds.query(`SELECT t.name, COUNT(pt."forumPostsId")::int AS count FROM forum_tags t
-      JOIN post_tags pt ON pt."forumTagsId" = t.id JOIN forum_posts p ON p.id = pt."forumPostsId" AND p.deleted = false
-      GROUP BY t.name ORDER BY count DESC LIMIT 40`);
+    const rows = await this.posts
+      .createQueryBuilder('p')
+      .innerJoin('p.tags', 't')
+      .select('t.name', 'name')
+      .addSelect('COUNT(*)', 'uses')
+      .where('p.deleted = false')
+      .groupBy('t.name')
+      .orderBy('uses', 'DESC')
+      .limit(40)
+      .getRawMany();
+
+    return rows.map((row) => ({ name: row.name, count: Number(row.uses) }));
   }
 
   @Public()
@@ -111,17 +121,34 @@ export class ForumController {
 
     if (q.category) qb.andWhere('c.slug = :slug', { slug: q.category });
 
-    if (q.tag)
-      qb.andWhere(
-        `p.id IN (SELECT pt."forumPostsId" FROM post_tags pt JOIN forum_tags ft ON ft.id = pt."forumTagsId" WHERE ft.name = :tag)`,
-        { tag: String(q.tag).toLowerCase() },
-      );
+    if (q.tag) {
+      const tagged = qb
+        .subQuery()
+        .select('tp.id')
+        .from(ForumPost, 'tp')
+        .innerJoin('tp.tags', 'tt')
+        .where('tt.name = :tag')
+        .getQuery();
+
+      qb.andWhere(`p.id IN ${tagged}`, { tag: String(q.tag).toLowerCase() });
+    }
 
     if (q.author) qb.andWhere('a.username = :author', { author: q.author });
 
     if (q.projectId) qb.andWhere('p.projectId = :pid', { pid: q.projectId });
 
-    if (q.q) {
+    if (q.q && isMysql) {
+      // every word, anywhere in the title or body
+      String(q.q)
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 20)
+        .forEach((word, i) =>
+          qb.andWhere(`(LOWER(p.title) LIKE LOWER(:word${i}) OR LOWER(p.body) LIKE LOWER(:word${i}))`, {
+            [`word${i}`]: `%${word}%`,
+          }),
+        );
+    } else if (q.q) {
       qb.andWhere(
         `(to_tsvector('simple', p.title || ' ' || p.body) @@ plainto_tsquery('simple', :q) OR p.title ILIKE :like)`,
         { q: q.q, like: `%${q.q}%` },
@@ -366,7 +393,10 @@ export class ForumController {
       this.replies.create({ postId: id, authorId: currentUser.id, body: text.slice(0, 100_000) }),
     );
 
-    await this.posts.update(id, { replyCount: () => '"replyCount" + 1', lastActivityAt: new Date() } as any);
+    await this.posts.update(id, {
+      replyCount: () => `${this.ds.driver.escape('replyCount')} + 1`,
+      lastActivityAt: new Date(),
+    } as any);
 
     const link = `/forum/${id}#reply-${r.id}`;
 

@@ -18,6 +18,7 @@ import { AuthUser, CurrentUser, Public } from '../common/auth';
 import { pageParams, randomToken } from '../common/util';
 import { availableVersion } from '../compute/pythons';
 import { NotificationsService } from '../core/core.services';
+import { isMysql } from '../database';
 import {
   NotebookComment,
   Project,
@@ -74,9 +75,11 @@ export class ProjectsController {
       qb.andWhere(
         new Brackets((b) =>
           b
-            .where('p.name ILIKE :q', { q: `%${q}%` })
-            .orWhere('p.description ILIKE :q')
-            .orWhere(':raw = ANY(p.tags)', { raw: q.toLowerCase() }),
+            .where('LOWER(p.name) LIKE LOWER(:q)', { q: `%${q}%` })
+            .orWhere('LOWER(p.description) LIKE LOWER(:q)')
+            .orWhere(isMysql ? 'JSON_CONTAINS(p.tags, JSON_QUOTE(:raw))' : ':raw = ANY(p.tags)', {
+              raw: q.toLowerCase(),
+            }),
         ),
       );
     }

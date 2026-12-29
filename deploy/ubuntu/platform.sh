@@ -25,17 +25,24 @@ install_platform() {
   LABX_INSTALLER=ubuntu PREFIX="$PREFIX" "$BUNDLE/scripts/install-offline.sh"
 
   step "Configuration ($ENV_FILE)"
-  local db_pw admin_pw new_admin=""
+  local db_pw admin_pw new_admin="" use_mysql=""
+  # An administrator who moved LabX to MySQL (docs/DEPLOY.md §5) keeps those settings on upgrades
+  case "$(get_env "$ENV_FILE" DB_TYPE)" in
+    mysql) use_mysql=1 ;;
+    "") case "$(get_env "$ENV_FILE" DATABASE_URL)" in mysql:*) use_mysql=1 ;; esac ;;
+  esac
   db_pw="$(get_env "$ENV_FILE" DB_PASSWORD)"
   [ -z "$db_pw" ] || [ "$db_pw" = change-me ] && db_pw="$(rand 32)"
   admin_pw="$(get_env "$ENV_FILE" ADMIN_PASSWORD)"
   if [ -z "$admin_pw" ] || [ "$admin_pw" = admin12345 ]; then admin_pw="$(rand 20)"; new_admin=1; fi
   set_env "$ENV_FILE" PUBLIC_URL "$SCHEME://$DOMAIN"
   set_env "$ENV_FILE" HOST 127.0.0.1
-  set_env "$ENV_FILE" DB_HOST localhost
-  set_env "$ENV_FILE" DB_USER labx
-  set_env "$ENV_FILE" DB_NAME labx
-  set_env "$ENV_FILE" DB_PASSWORD "$db_pw"
+  if [ -z "$use_mysql" ]; then
+    set_env "$ENV_FILE" DB_HOST localhost
+    set_env "$ENV_FILE" DB_USER labx
+    set_env "$ENV_FILE" DB_NAME labx
+    set_env "$ENV_FILE" DB_PASSWORD "$db_pw"
+  fi
   set_env "$ENV_FILE" ADMIN_USERNAME "$ADMIN_USER"
   set_env "$ENV_FILE" ADMIN_PASSWORD "$admin_pw"
   set_env "$ENV_FILE" ADMIN_EMAIL "$ADMIN_EMAIL"
@@ -44,8 +51,12 @@ install_platform() {
   set_env "$ENV_FILE" GPU_SUPPORT auto
   command -v nvidia-smi >/dev/null && set_env "$ENV_FILE" NVIDIA_SMI "$(command -v nvidia-smi)"
 
-  step "PostgreSQL"
-  ensure_database "$db_pw"
+  if [ -z "$use_mysql" ]; then
+    step "PostgreSQL"
+    ensure_database "$db_pw"
+  else
+    info "$ENV_FILE selects MySQL: database settings left as they are"
+  fi
 
   step "Data directory $DATA_DIR"
   mkdir -p "$DATA_DIR"

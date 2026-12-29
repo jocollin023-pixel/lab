@@ -69,7 +69,7 @@ Contents:
 | OS | Linux x86_64 with systemd. Tested targets: Ubuntu 22.04/24.04, Debian 12, RHEL/Rocky 9 |
 | Node.js | **20.x**. The bundle ships it, so it does not need to be installed |
 | Python | **3.12**, with the `venv` module (`python3.12-venv` on Debian/Ubuntu) |
-| PostgreSQL | 14 or newer; the database must use `UTF8` encoding |
+| PostgreSQL | 14 or newer; the database must use `UTF8` encoding. MySQL 8 works too (see [§5](#5-postgresql)); MariaDB does not |
 | git | any recent version |
 | bubblewrap | package `bubblewrap`. **Required** for safe multi-user use (see §9) |
 | nginx | recommended. For small installs, `scripts/gateway.mjs` can stand in for it |
@@ -152,6 +152,26 @@ Put the same values in `DB_USER` / `DB_PASSWORD` / `DB_NAME`, or set `DATABASE_U
 `DB_SYNC=true` (the default) creates the tables on the first start and adds new columns after upgrades.
 After an upgrade you can turn it off; turn it back on for the next upgrade.
 
+### MySQL instead of PostgreSQL
+
+LabX also runs on MySQL 8. Create the database and user:
+
+```sql
+CREATE DATABASE labx;
+CREATE USER 'labx'@'localhost' IDENTIFIED BY 'a-long-random-password';
+GRANT ALL ON labx.* TO 'labx'@'localhost';
+```
+
+Then set `DB_TYPE=mysql` and `DB_PORT=3306` with the other `DB_*` values, or remove `DB_TYPE` and set
+`DATABASE_URL=mysql://labx:pass@localhost:3306/labx`. Good to know:
+
+- If MySQL runs on another host, set `DB_SSL_CA` to its CA certificate (`ca.pem` in MySQL's data directory). The
+  connection then uses TLS. Without it, MySQL's default login method is refused for remote hosts.
+- Forum search matches parts of words on MySQL and whole words on PostgreSQL.
+- Changing `DB_TYPE` does not move existing data: LabX starts with an empty database.
+- The Ubuntu installers always set up PostgreSQL on a new server. When `.env` already selects MySQL, they leave the
+  database settings alone.
+
 ## 6. Configuration
 
 Edit `/opt/labx/backend/.env`. Real environment variables override the file.
@@ -161,7 +181,8 @@ Edit `/opt/labx/backend/.env`. Real environment variables override the file.
 | Variable | Example | Meaning |
 |---|---|---|
 | `PUBLIC_URL` | `https://labx.example.org` | External origin, used in links and in pip configuration |
-| `DB_*` or `DATABASE_URL` | | PostgreSQL connection |
+| `DB_TYPE` | `postgres` | `postgres` (default) or `mysql` |
+| `DB_*` or `DATABASE_URL` | | Database connection (§5) |
 | `JWT_SECRET` | random, 40+ characters | Signs session cookies. Changing it logs everybody out |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_EMAIL` | | The first administrator, created on the first start only |
 | `COOKIE_SECURE` | `true` | Set this when the site is served over HTTPS |
@@ -440,6 +461,7 @@ Back up **both** of these:
 ```bash
 # database
 sudo -u postgres pg_dump -Fc labx > /backup/labx-$(date +%F).dump
+#   MySQL: mysqldump --single-transaction labx > /backup/labx-$(date +%F).sql
 # files (projects with their git history, job outputs)
 tar czf /backup/labx-data-$(date +%F).tgz -C /srv/labx data
 # configuration
@@ -451,7 +473,7 @@ cp /opt/labx/backend/.env /backup/labx-env-$(date +%F)
 To restore:
 
 1. `systemctl stop labx-api`
-2. `pg_restore -c -d labx file.dump`
+2. `pg_restore -c -d labx file.dump` (MySQL: `mysql labx < file.sql`)
 3. Unpack the data archive to `DATA_DIR`.
 4. `systemctl start labx-api`
 

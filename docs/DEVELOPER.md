@@ -78,7 +78,7 @@ docs/                     this guide and the deployment guide
 
 ## 3. Local development setup
 
-Prerequisites: Node **20**, Python **3.12**, PostgreSQL, git. Windows, macOS and Linux all work for
+Prerequisites: Node **20**, Python **3.12**, PostgreSQL (or MySQL 8), git. Windows, macOS and Linux all work for
 development. Only Linux has the sandbox, so the terminal is blocked elsewhere until you allow it in
 *Admin → Settings*.
 
@@ -127,6 +127,14 @@ TypeORM with `synchronize` controlled by `DB_SYNC`; there are no migrations. Con
 - Adding an entity, or a nullable column or one with a default, is safe. The column appears at the next start.
 - **Renaming or dropping** a column loses data under synchronize. Add the new column, copy the data in `bootstrap.ts`, and remove the old column in a later release.
 - Use `type: 'jsonb'` for structured settings. Use `timestamptz` (`CreateDateColumn`) for times.
+
+LabX runs on PostgreSQL and MySQL 8 (`DB_TYPE`). Write entities with the PostgreSQL types:
+[database.ts](../backend/src/database.ts) translates them for MySQL. Queries must work on both:
+
+- Prefer repository methods and query builders. `ILike()` works on both; in a `where` string, write `LOWER(x) LIKE LOWER(:q)`.
+- Do not use `::int` casts (wrap counts in `Number()`), `ILIKE`, `ANY()` or `"quoted"` column names in SQL strings.
+  Use `ds.driver.escape('columnName')` when a name must be quoted.
+- When the databases really differ, branch on `isMysql`.
 
 ### Authentication and permissions
 

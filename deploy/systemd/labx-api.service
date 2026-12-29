@@ -1,6 +1,6 @@
 [Unit]
 Description=LabX API (NestJS)
-After=network.target postgresql.service redis.service
+After=network.target postgresql.service mysql.service redis.service
 Wants=postgresql.service
 
 [Service]

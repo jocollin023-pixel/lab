@@ -27,19 +27,36 @@ const bool = (k: string, d: boolean) =>
 
 const dataDir = path.resolve(env('DATA_DIR', path.resolve(__dirname, '..', '..', 'data')));
 
+/** DB_TYPE, or what DATABASE_URL points to; PostgreSQL by default */
+function databaseType(): 'postgres' | 'mysql' {
+  const type = env('DB_TYPE') || env('DATABASE_URL').split(':')[0] || 'postgres';
+
+  if (type === 'postgresql') return 'postgres';
+
+  if (type !== 'postgres' && type !== 'mysql')
+    throw new Error(`Unknown database type "${type}": use postgres or mysql`);
+
+  return type;
+}
+
+const dbType = databaseType();
+
 export const config = {
   port: num('PORT', 4000),
   host: env('HOST', '127.0.0.1'),
   /** Public origin of the platform (used in links and pip configuration) */
   publicUrl: env('PUBLIC_URL', 'http://localhost:3000'),
   db: {
+    type: dbType,
     url: env('DATABASE_URL'),
     host: env('DB_HOST', 'localhost'),
-    port: num('DB_PORT', 5432),
+    port: num('DB_PORT', dbType === 'mysql' ? 3306 : 5432),
     user: env('DB_USER', 'labx'),
     password: env('DB_PASSWORD', 'labx'),
     name: env('DB_NAME', 'labx'),
     sync: bool('DB_SYNC', true),
+    /** MySQL: CA certificate file (PEM); connects over TLS and verifies the server against it */
+    sslCa: env('DB_SSL_CA'),
   },
   redisUrl: env('REDIS_URL'),
   jwtSecret: env('JWT_SECRET', 'change-me-in-production-please'),
