@@ -54,7 +54,7 @@ backend/    NestJS API (TypeORM/PostgreSQL, socket.io, Jupyter proxy, compute pr
   assets/job_runner.py   wrapper that runs every batch job and records status/logs
 frontend/   Next.js 14 app router UI (TypeScript, CodeMirror, xterm.js)
 deploy/     nginx and systemd units
-scripts/    gateway.mjs (dev single-origin proxy), smoke-test.mjs, check-i18n.cjs, prepare/install-offline.sh
+scripts/    gateway.mjs (dev single-origin proxy), smoke-test.mjs, check-i18n.cjs, md-to-html.mjs (docs as HTML), prepare/install-offline.sh
 docs/       DEPLOY.md (operators), DEPLOY-UBUNTU-SINGLE.md / DEPLOY-UBUNTU-CLUSTER.md (Ubuntu scripts), DEVELOPER.md (contributors), NOTEBOOK-GIT.md (notebook output stripping)
 offline/    requirements-workspace.txt; filled by prepare-offline.sh (npm-cache, node, wheels; git-ignored)
 data/       runtime data in development (projects, jobs, workspaces; git-ignored)
