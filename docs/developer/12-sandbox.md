@@ -54,6 +54,7 @@ The server                              What a user program sees
 |---|---|
 | [compute/sandbox.ts](../../backend/src/compute/sandbox.ts) | Builds the `bwrap` command, the Slurm version and the environment |
 | [compute/local.provider.ts](../../backend/src/compute/local.provider.ts) | `limitArgv`: puts resource limits around the sandbox |
+| [compute/processes.ts](../../backend/src/compute/processes.ts) | Stops programs, also inside the sandbox |
 | [compute/provider.ts](../../backend/src/compute/provider.ts) | `EXEC_WRAPPER` |
 
 Everything that executes user code goes through it: scripts, terminal, jobs, kernel servers, git and code completion.
@@ -148,11 +149,22 @@ bubblewrap fits because interactive runs should start at once, installation work
   use; `systemd` does.
 - **Members of the same project.** They share one folder by design.
 
-**Known gap: process numbers.** With `--unshare-pid`, a job runner sees its number *inside* the sandbox, and writes that to
-`status.json`. The local provider uses this number on the host to check for and cancel the job, where it means a different process.
-From reading the code, cancelling a sandboxed job may therefore not stop it, and a crashed one may keep showing as running. This has
-not been tested on Linux. It is worth checking before you rely on it, and it is an excellent case study: every part is correct alone,
-and the combination is not.
+**Stopping a program in the sandbox** is harder than it looks:
+
+```
+process number      on the host      in the sandbox
+bwrap                   4100              –           the process LabX started
+└─ bwrap                4101              1           a new session begins here
+   └─ job runner        4102              2           writes "my number is 2"
+      └─ train.py       4103              3
+```
+
+- The runner reports the number 2, which belongs to a different process on the host.
+- A signal to the group LabX started reaches only 4100. If that one dies, the rest **keeps running**.
+
+An earlier version of LabX made both mistakes, so cancelled jobs could go on while their resources were already given to others. Every part
+was correct alone; the combination was not. [processes.ts](../../backend/src/compute/processes.ts) now finds the real processes through
+`/proc`, asks the program to end, and kills whatever is left after a few seconds.
 
 ## Scaling up
 
@@ -169,8 +181,8 @@ The sandbox adds little work per process, so it does not limit growth. What chan
 1. Run the escape tests. Record what each attempt returns.
 2. Write unit tests for `boxArgs`: another project's path must never appear in the result.
 3. Add a project setting "no network" that adds `--unshare-net` for scripts and jobs. What happens to `pip install`?
-4. Fix the process number problem. Compare two solutions: use the process number that `spawn` returned on the host, or stop the
-   systemd scope by its name.
+4. Start `sleep 600` as a job on Linux and compare its process numbers with `ps` on the host and in the terminal. Then compare the way
+   `stopTree` works with stopping the systemd scope by its name. When does each one fail?
 
 **Check yourself:** why is an allowlist safer than a blocklist? Which layer stops a program that uses all memory, and which stops one
 that reads other people's files?

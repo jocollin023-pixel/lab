@@ -37,9 +37,10 @@ This chapter explains the ideas. The commands for a real installation are in [DE
 The smoke test uses the API like a browser: it registers users, creates projects, commits, runs code. It creates data and changes settings, so use it
 on a test system only.
 
-**What is missing:** LabX has no unit tests and no automatic browser tests. The smoke test's "cancel job" check looks at the status in the database, not
-at whether the process ended. It would not notice the problem described in [chapter 12](12-sandbox.md). Remember this: *a test proves only what it
-looks at.*
+**What is missing:** LabX has no unit tests and no automatic browser tests. The smoke test once
+checked only that a cancelled job was *marked* as cancelled, so it could not notice jobs that kept running ([chapter 12](12-sandbox.md)). Now the
+job writes a new number to a file five times a second, and the test looks whether the number still changes. Remember: *a test proves only what it
+looks at.* On Windows there is no sandbox, so run it on Linux too.
 
 ### Good first unit tests
 
@@ -141,7 +142,7 @@ More cases are in [DEPLOY.md, section 19](../DEPLOY.md#19-troubleshooting).
 ## Exercises
 
 1. Write five unit tests for one function in the table. Did one fail?
-2. Write a test that shows a cancelled job's process has ended. Run it on Linux with the sandbox on.
+2. Extend the smoke test: stopping a kernel server must also end a program that a notebook started. Run it on Linux with the sandbox on.
 3. Make a backup, restore it on another machine, log in there and open a project.
 4. Write a CI configuration that runs types, linting and translations. Which test needs a database?
 5. End the API with `kill -9` while a job, a script and a terminal are running. What survives, and why?

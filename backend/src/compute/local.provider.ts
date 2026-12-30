@@ -20,9 +20,13 @@ import {
   wrapArgv,
 } from './provider';
 import { gpuDeviceFiles, localGpus } from './gpus';
+import { isOurProcess, pidAlive, stopTree } from './processes';
 import { SandboxOptions, sandboxArgv, userEnv } from './sandbox';
 
 const isWin = process.platform === 'win32';
+/** A cancelled job may take 3 s to end (job_runner.py then kills it), a kernel server closes its kernels first */
+const JOB_GRACE_MS = 5000;
+const WORKSPACE_GRACE_MS = 5000;
 
 function hasCommand(cmd: string) {
   return resolveCommand(cmd) !== null;
@@ -52,31 +56,6 @@ function resolveCommand(cmd: string): string | null {
     return (isWin ? found.find((f) => /\.exe$/i.test(f)) : found[0]) || null;
   } catch {
     return null;
-  }
-}
-
-export function pidAlive(pid: number) {
-  if (!pid) return false;
-
-  try {
-    process.kill(pid, 0);
-
-    return true;
-  } catch (error: any) {
-    return error.code === 'EPERM';
-  }
-}
-
-export function killTree(pid: number) {
-  if (!pid) return;
-
-  try {
-    if (isWin) spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore' });
-    else process.kill(-pid, 'SIGTERM');
-  } catch {
-    try {
-      process.kill(pid, 'SIGTERM');
-    } catch {}
   }
 }
 
@@ -162,17 +141,24 @@ export class LocalProvider implements ComputeProvider {
     return { externalId: String(child.pid), node: os.hostname() };
   }
 
+  private jobAlive(externalId: string, jobDir: string) {
+    // The runner's own idea of its PID (status.json) is only valid outside a sandbox; Windows has none
+    if (isWin) return pidAlive(Number(readRunnerStatus(jobDir)?.runnerPid || externalId));
+
+    return isOurProcess(Number(externalId), jobDir);
+  }
+
   async jobState(externalId: string, jobDir: string): Promise<JobState> {
     const state = runnerToState(readRunnerStatus(jobDir));
 
     if (state && state.status !== 'running') return state;
 
-    const runnerPid = readRunnerStatus(jobDir)?.runnerPid;
-    const alive = pidAlive(Number(runnerPid || externalId));
+    if (this.jobAlive(externalId, jobDir)) return state || { status: 'queued' };
 
-    if (state && alive) return state;
+    // It may have written its final status just before it ended
+    const last = runnerToState(readRunnerStatus(jobDir));
 
-    if (!state && alive) return { status: 'queued' };
+    if (last && last.status !== 'running') return last;
 
     // Process gone without a final status: crashed / killed / host rebooted
     return {
@@ -184,19 +170,17 @@ export class LocalProvider implements ComputeProvider {
   }
 
   async cancelJob(externalId: string, jobDir: string) {
-    const s = readRunnerStatus(jobDir);
-    const pid = Number(s?.runnerPid || externalId);
-
     if (isWin) {
-      killTree(pid);
+      const s = readRunnerStatus(jobDir);
+
+      if (!(await stopTree(Number(s?.runnerPid || externalId)))) throw new Error('The job did not end');
+
       fs.writeFileSync(
         path.join(jobDir, 'status.json'),
         JSON.stringify({ ...(s || {}), state: 'cancelled', finishedAt: new Date().toISOString() }),
       );
-    } else {
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch {}
+    } else if (this.jobAlive(externalId, jobDir) && !(await stopTree(Number(externalId), JOB_GRACE_MS))) {
+      throw new Error('The job did not end');
     }
   }
 
@@ -257,9 +241,7 @@ export class LocalProvider implements ComputeProvider {
     host?: string | null,
     port?: number | null,
   ): Promise<WorkspaceState> {
-    const alive = pidAlive(Number(externalId));
-
-    if (!alive) {
+    if (!isOurProcess(Number(externalId), path.basename(workspaceDir))) {
       let tail = '';
 
       try {
@@ -274,8 +256,11 @@ export class LocalProvider implements ComputeProvider {
     return { running: up, pending: !up, host, port };
   }
 
-  async stopWorkspace(externalId: string) {
-    killTree(Number(externalId));
+  async stopWorkspace(externalId: string, workspaceDir: string) {
+    const pid = Number(externalId);
+
+    if (isOurProcess(pid, path.basename(workspaceDir)) && !(await stopTree(pid, WORKSPACE_GRACE_MS)))
+      this.log.warn(`Kernel server process ${pid} did not end`);
   }
 
   async nodes(): Promise<NodeInfo[]> {

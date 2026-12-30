@@ -86,6 +86,16 @@ const out = (snap.output || []).map((o) => o.data).join('');
 check('run output + stdin', snap.exitCode === 0 && out.includes('got labx'), JSON.stringify(snap));
 
 // batch job
+// A program that writes a new number five times a second: it runs as long as the number changes
+const BEAT = "import time; [(open('beat.txt', 'w').write(str(time.time())), time.sleep(0.2)) for i in range(300)]";
+const readBeat = async () => (await alice('GET', `/projects/${pid}/files/content?path=beat.txt`)).data.content;
+async function beatStopped() {
+  const before = await readBeat();
+  await sleep(1000);
+  const after = await readBeat();
+  await alice('DELETE', `/projects/${pid}/files?path=beat.txt`); // so that the next check needs a new one
+  return !!before && before === after;
+}
 r = await alice('POST', '/jobs', { projectId: pid, command: 'simulate.py --steps 50', timeLimitMin: 5 });
 check('submit job', r.status === 201, JSON.stringify(r.data));
 const jobId = r.data.id;
@@ -95,11 +105,20 @@ check('job completed', job.status === 'completed', JSON.stringify(job));
 r = await alice('GET', `/jobs/${jobId}/logs?stream=stdout`);
 check('job logs', r.data.content?.includes('final x='), JSON.stringify(r.data));
 check('job outputs listed', job.outputs?.some((o) => o.path === 'result.txt'), JSON.stringify(job.outputs));
-r = await alice('POST', '/jobs', { projectId: pid, kind: 'shell', command: 'python -c "import time; time.sleep(60)"', timeLimitMin: 5 });
+r = await alice('POST', '/jobs', { projectId: pid, kind: 'shell', command: `python -c "${BEAT}"`, timeLimitMin: 5 });
 const longJob = r.data.id;
 await sleep(1500);
 r = await alice('POST', `/jobs/${longJob}/cancel`);
 check('cancel job', r.status === 200, JSON.stringify(r.data));
+check('cancelled job really stopped', await beatStopped());
+
+// stopping an interactive script
+await alice('PUT', `/projects/${pid}/files/content`, { path: 'beat.py', content: BEAT });
+r = await alice('POST', `/projects/${pid}/runs`, { path: 'beat.py' });
+await sleep(1500);
+await alice('DELETE', `/projects/${pid}/runs/${r.data.id}`);
+await sleep(4000); // time to end by itself before it is killed
+check('stopped script really stopped', await beatStopped());
 
 // sharing
 r = await bob('GET', `/projects/${pid}`);

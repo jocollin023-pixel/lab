@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as fs from 'fs';
@@ -63,6 +64,9 @@ const ACTIVE = ['queued', 'running'] as const;
 @Injectable()
 export class JobsService implements OnModuleInit {
   private log = new Logger('Jobs');
+  /** Jobs whose process is being stopped right now */
+  private cancelling = new Set<string>();
+
   constructor(
     @InjectRepository(Job) public jobs: Repository<Job>,
     private projects: ProjectsService,
@@ -210,7 +214,8 @@ export class JobsService implements OnModuleInit {
       .jobState(job.externalId!, this.dir(job.id))
       .catch(() => null);
 
-    if (!state || state.status === job.status) return;
+    // cancel() reports the end of a job that it stops itself
+    if (!state || state.status === job.status || this.cancelling.has(job.id)) return;
 
     const patch: Partial<Job> = { status: state.status };
 
@@ -277,15 +282,39 @@ export class JobsService implements OnModuleInit {
 
     if (!ACTIVE.includes(job.status as any)) throw new BadRequestException('Job is not active');
 
-    if (job.externalId)
-      await this.providerFor(job)
-        .cancelJob(job.externalId, this.dir(job.id))
-        .catch((e) => this.log.warn(e.message));
+    if (this.cancelling.has(id)) throw new BadRequestException('Job is already being cancelled');
 
-    await this.jobs.update(id, { status: 'cancelled', finishedAt: new Date() });
+    this.cancelling.add(id);
+
+    try {
+      if (job.externalId) await this.stopProcess(job);
+
+      await this.jobs.update(id, { status: 'cancelled', finishedAt: new Date() });
+    } finally {
+      this.cancelling.delete(id);
+    }
+
     this.audit.record(user, 'job.cancel', id);
 
     return { ok: true };
+  }
+
+  /** Resources are given back when a job is cancelled, so a job that keeps running must not be marked as cancelled */
+  private async stopProcess(job: Job) {
+    const provider = this.providerFor(job);
+    const dir = this.dir(job.id);
+
+    try {
+      await provider.cancelJob(job.externalId!, dir);
+    } catch (error: any) {
+      this.log.warn(`cancel ${job.id}: ${error.message}`);
+
+      // It may simply have ended first
+      const state = await provider.jobState(job.externalId!, dir).catch(() => null);
+
+      if (!state || ACTIVE.includes(state.status as any))
+        throw new ServiceUnavailableException('The job could not be stopped. Try again or tell an administrator.');
+    }
   }
 
   /** Delete a job with its logs; an active job is cancelled first */

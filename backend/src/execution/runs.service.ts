@@ -8,7 +8,7 @@ import { ComputeService } from '../compute/compute.service';
 import { gpuEnv } from '../compute/gpus';
 import { userEnv } from '../compute/sandbox';
 import { ResourcesService } from '../resources/resources.service';
-import { killTree } from '../compute/local.provider';
+import { stopTree } from '../compute/processes';
 import { SettingsService } from '../core/core.services';
 import { RealtimeGateway } from '../core/realtime.gateway';
 import { splitArgs } from '../jobs/jobs.service';
@@ -131,7 +131,7 @@ export class RunsService implements OnModuleInit {
   private kill(run: Run) {
     if (run.exitCode !== null) return;
 
-    killTree(run.proc.pid!);
+    void stopTree(run.proc.pid!);
   }
 
   get(user: AuthUser, id: string) {

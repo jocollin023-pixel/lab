@@ -441,7 +441,7 @@ The row itself is the reservation. Make sure failures set it to `failed`/`stoppe
 | What | How |
 |---|---|
 | Types | `npm run typecheck` in `backend/` and `frontend/` |
-| API end-to-end (49 checks: auth, files, git, PRs, runs, jobs, sharing, forum, admin) | start the stack, then `node scripts/smoke-test.mjs http://localhost:3000` |
+| API end-to-end (51 checks: auth, files, git, PRs, runs, jobs, sharing, forum, admin) | start the stack, then `node scripts/smoke-test.mjs http://localhost:3000` |
 | Translations | `node scripts/check-i18n.cjs` |
 | Production build | `npm run build` in `frontend/` (also catches type errors in pages) |
 

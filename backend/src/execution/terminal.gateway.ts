@@ -3,7 +3,7 @@ import { ChildProcess, spawn } from 'child_process';
 import type { Socket } from 'socket.io';
 import { AuthService } from '../common/auth';
 import { ComputeService } from '../compute/compute.service';
-import { killTree } from '../compute/local.provider';
+import { stopTree } from '../compute/processes';
 import { AuditService, SettingsService } from '../core/core.services';
 import { ProjectsService } from '../projects/projects.service';
 import { gpuEnv } from '../compute/gpus';
@@ -161,7 +161,7 @@ export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect
       resize: (c, r) => {
         if (process.platform === 'linux') child.stdin?.write(''); // size is fixed at start without node-pty
       },
-      kill: () => killTree(child.pid!),
+      kill: () => void stopTree(child.pid!),
     };
   }
 }

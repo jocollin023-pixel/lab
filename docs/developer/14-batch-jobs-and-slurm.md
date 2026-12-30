@@ -176,8 +176,9 @@ them. Both go through one check, `canManage` in [jobs.service.ts](../../backend/
 deletion whether the user could *see* the job, so any logged-in user could delete finished jobs of public projects. This is a typical mistake: a
 check existed, but it answered the wrong question.
 
-**Known gap: cancelling.** See also cancelling and crash detection on the local provider in combination with the sandbox; see "Known gap" in
-[chapter 12](12-sandbox.md).
+**Cancelled means stopped.** `cancel` waits until the process has ended before it marks the job as cancelled, because that also gives its CPU,
+memory and GPUs to others. If the process cannot be stopped, the user gets an error and the job stays active. Why this is not trivial in the
+sandbox is explained in [chapter 12](12-sandbox.md).
 
 ## Scaling up
 
