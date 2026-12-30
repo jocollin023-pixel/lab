@@ -254,10 +254,26 @@ export class JobsService implements OnModuleInit {
     return job;
   }
 
-  async cancel(user: AuthUser, id: string) {
+  /** Seeing a job is not enough to cancel or delete it: only its submitter and the project's admins may */
+  async canManage(user: AuthUser, job: Job) {
+    if (job.userId === user.id) return true;
+
+    const { role } = await this.projects.access(user, job.projectId);
+
+    return role === 'owner' || role === 'admin';
+  }
+
+  private async getManaged(user: AuthUser, id: string) {
     const job = await this.get(user, id);
 
-    if (job.userId !== user.id) await this.projects.require(user, job.projectId, 'admin');
+    if (!(await this.canManage(user, job)))
+      throw new ForbiddenException('Only the submitter or a project admin can do this');
+
+    return job;
+  }
+
+  async cancel(user: AuthUser, id: string) {
+    const job = await this.getManaged(user, id);
 
     if (!ACTIVE.includes(job.status as any)) throw new BadRequestException('Job is not active');
 
@@ -268,6 +284,18 @@ export class JobsService implements OnModuleInit {
 
     await this.jobs.update(id, { status: 'cancelled', finishedAt: new Date() });
     this.audit.record(user, 'job.cancel', id);
+
+    return { ok: true };
+  }
+
+  /** Delete a job with its logs; an active job is cancelled first */
+  async remove(user: AuthUser, id: string) {
+    const job = await this.getManaged(user, id);
+
+    if (ACTIVE.includes(job.status as any)) await this.cancel(user, id);
+
+    await this.jobs.delete(id);
+    fs.rmSync(this.dir(id), { recursive: true, force: true });
 
     return { ok: true };
   }

@@ -171,10 +171,10 @@ You can test the Slurm version without a cluster: put small fake `sbatch` and `s
 `forceLocal` is used for environment jobs such as `pip install`. They run on the API host even with Slurm, because that host
 manages the project's `.venv`.
 
-**Known gap: deleting.** Cancelling somebody else's job needs the project's admin role, but deleting a *finished* job only checks whether the
-user may see it. In a public project everybody may, so any logged-in user can delete finished jobs and their logs. `remove` in
-[jobs.controller.ts](../../backend/src/jobs/jobs.controller.ts) should make the same check as `cancel`. This is a typical mistake: the check exists,
-but it answers the wrong question.
+**Seeing is not managing.** In a public project everybody may see the jobs, but only the submitter and the project's admins may cancel or delete
+them. Both go through one check, `canManage` in [jobs.service.ts](../../backend/src/jobs/jobs.service.ts). An earlier version only checked on
+deletion whether the user could *see* the job, so any logged-in user could delete finished jobs of public projects. This is a typical mistake: a
+check existed, but it answered the wrong question.
 
 **Known gap: cancelling.** See also cancelling and crash detection on the local provider in combination with the sandbox; see "Known gap" in
 [chapter 12](12-sandbox.md).
@@ -203,7 +203,7 @@ Stage 4   different kinds of work   partitions: short, long, gpu
 2. Write a `FakeProvider` that finishes every job after three seconds, and use it for tests.
 3. Change `SlurmProvider` to ask for all jobs with a single `squeue` call. How must the interface change?
 4. Add "start after job X". What happens if X fails or is deleted?
-5. Close the deletion gap, and write a test that first shows the problem.
+5. Make `canManage` return `true` in a development copy. Which smoke test checks fail?
 6. Improve the outputs list: record the project's files before the job starts, and compare at the end.
 
 **Check yourself:** why does the runner write to a temporary file first? What would happen on Slurm if `DATA_DIR` had different paths on

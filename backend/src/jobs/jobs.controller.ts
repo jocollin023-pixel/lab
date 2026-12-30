@@ -72,6 +72,7 @@ export class JobsController {
       project: { id: job.project.id, name: job.project.name },
       user: publicUser(job.user),
       outputs: await this.svc.outputs(job),
+      canManage: await this.svc.canManage(currentUser, job),
     };
   }
 
@@ -133,14 +134,7 @@ export class JobsController {
   }
 
   @Delete(':id')
-  async remove(@CurrentUser() currentUser: AuthUser, @Param('id') id: string) {
-    const job = await this.svc.get(currentUser, id);
-
-    if (['queued', 'running'].includes(job.status)) await this.svc.cancel(currentUser, id);
-
-    await this.svc.jobs.delete(id);
-    fs.rmSync(this.svc.dir(id), { recursive: true, force: true });
-
-    return { ok: true };
+  remove(@CurrentUser() currentUser: AuthUser, @Param('id') id: string) {
+    return this.svc.remove(currentUser, id);
   }
 }

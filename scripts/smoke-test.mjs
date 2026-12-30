@@ -116,6 +116,17 @@ check('viewer cannot write', r.status === 403);
 r = await bob('POST', `/projects/${pid}/runs`, { path: 'hello.py' });
 check('viewer cannot execute', r.status === 403);
 r = await alice('PUT', `/projects/${pid}`, { visibility: 'public' });
+// a public project shows its jobs to everyone, but only the submitter and project admins may delete them
+const carol = client();
+await carol('POST', '/auth/register', { username: 'carol' + sfx, email: `carol${sfx}@ex.com`, password: 'password123' });
+r = await carol('GET', `/jobs/${jobId}`);
+check('visitor sees job of public project', r.status === 200 && r.data.canManage === false, JSON.stringify(r.data));
+r = await carol('DELETE', `/jobs/${jobId}`);
+check('visitor cannot delete job', r.status === 403 && (await alice('GET', `/jobs/${jobId}`)).status === 200, JSON.stringify(r.data));
+r = await bob('DELETE', `/jobs/${jobId}`);
+check('viewer cannot delete job', r.status === 403, JSON.stringify(r.data));
+r = await alice('DELETE', `/jobs/${jobId}`);
+check('submitter deletes job', r.status === 200 && (await alice('GET', `/jobs/${jobId}`)).status === 404, JSON.stringify(r.data));
 r = await bob('POST', `/projects/${pid}/fork`, { name: 'Bob fork' });
 check('fork project', r.status === 201, JSON.stringify(r.data));
 const forkId = r.data.id;

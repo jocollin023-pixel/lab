@@ -44,7 +44,7 @@ export default function JobPage() {
           <div className="sub mono small">{job.command}</div>
         </div>
         <div className="actions">
-          {active && (
+          {active && job.canManage && (
             <button
               className="btn danger"
               onClick={async () => {
@@ -66,7 +66,7 @@ export default function JobPage() {
               <RotateCcw size={14} /> {t('Run again')}
             </button>
           )}
-          {!active && (
+          {!active && job.canManage && (
             <button
               className="btn ghost danger"
               onClick={async () => {

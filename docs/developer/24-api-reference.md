@@ -171,7 +171,7 @@ Chapter: [14](14-batch-jobs-and-slurm.md)
 | GET | `/jobs/:id/logs/download` | who started it, viewer+ | Whole log file | [downloadLog](../../backend/src/jobs/jobs.controller.ts) |
 | POST | `/jobs/:id/cancel` | who started it, project admin+ | Cancel | [cancel](../../backend/src/jobs/jobs.controller.ts) |
 | POST | `/jobs/:id/rerun` | editor+ with execute right | Submit again with the same values | [rerun](../../backend/src/jobs/jobs.controller.ts) |
-| DELETE | `/jobs/:id` | finished: who started it, viewer+; active: as cancel | Delete with logs | [remove](../../backend/src/jobs/jobs.controller.ts) |
+| DELETE | `/jobs/:id` | who started it, project admin+ | Delete with logs | [remove](../../backend/src/jobs/jobs.controller.ts) |
 
 ## Notebooks
 
