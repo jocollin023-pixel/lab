@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install LabX on ONE Ubuntu server (24.04 LTS recommended) with no internet access.
-# Everything runs on this host: PostgreSQL, the API, the UI, nginx, notebook kernels and jobs.
+# Everything runs on this host: the database, the API, the UI, nginx, notebook kernels and jobs.
 #
 # Usage (as root, inside the unpacked bundle made by deploy/ubuntu/prepare-bundle.sh):
 #   deploy/ubuntu/install-single-node.sh --domain labx.example.org [options]
@@ -13,6 +13,7 @@
 #   --admin-email ADDR    (default: admin@<domain>)
 #   --data-dir DIR        projects, jobs and notebook data (default: /srv/labx/data)
 #   --prefix DIR          application directory (default: /opt/labx)
+#   --db postgres|mysql   database for a new server (default: DB_TYPE in .env, or postgres)
 #   --with-redis          also install Redis as the event relay (only for an active/standby API pair)
 #   --apt system          use this machine's apt sources (a local mirror) instead of offline/debs
 #
@@ -25,8 +26,8 @@ set -euo pipefail
 
 DOMAIN="$(hostname -f 2>/dev/null || hostname)"
 TLS_CERT=""; TLS_KEY=""; ADMIN_USER=admin; ADMIN_EMAIL=""
-DATA_DIR=/srv/labx/data; PREFIX=/opt/labx; WITH_REDIS=""; LABX_UID=""; LABX_GID=""; EXTRA_PKGS=""
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+DATA_DIR=/srv/labx/data; PREFIX=/opt/labx; WITH_REDIS=""; LABX_UID=""; LABX_GID=""; EXTRA_PKGS=""; DB_TYPE=""
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
     --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
     --data-dir) DATA_DIR="$2"; shift 2 ;;
     --prefix) PREFIX="$2"; shift 2 ;;
+    --db) DB_TYPE="$2"; shift 2 ;;
     --with-redis) WITH_REDIS=1; shift ;;
     --apt) APT_SOURCE="$2"; shift 2 ;;
     -h|--help) usage ;;

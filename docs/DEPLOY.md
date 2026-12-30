@@ -162,15 +162,16 @@ CREATE USER 'labx'@'localhost' IDENTIFIED BY 'a-long-random-password';
 GRANT ALL ON labx.* TO 'labx'@'localhost';
 ```
 
-Then set `DB_TYPE=mysql` and `DB_PORT=3306` with the other `DB_*` values, or remove `DB_TYPE` and set
+Then set `DB_TYPE=mysql` with the other `DB_*` values (`DB_PORT` defaults to 3306), or remove `DB_TYPE` and set
 `DATABASE_URL=mysql://labx:pass@localhost:3306/labx`. Good to know:
 
 - If MySQL runs on another host, set `DB_SSL_CA` to its CA certificate (`ca.pem` in MySQL's data directory). The
   connection then uses TLS. Without it, MySQL's default login method is refused for remote hosts.
 - Forum search matches parts of words on MySQL and whole words on PostgreSQL.
 - Changing `DB_TYPE` does not move existing data: LabX starts with an empty database.
-- The Ubuntu installers always set up PostgreSQL on a new server. When `.env` already selects MySQL, they leave the
-  database settings alone.
+- The Ubuntu installers do all of this themselves: `install-single-node.sh --db mysql`, or `DB_TYPE=mysql` in
+  `cluster.conf`. On an installed server, change `DB_TYPE` in `.env` and run the installer again. If `.env` points to
+  your own database (`DATABASE_URL`, or another host, user or name), they leave it alone.
 
 ## 6. Configuration
 

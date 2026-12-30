@@ -34,7 +34,7 @@ TARGETS=linux NODE_VERSION="$NODE_VERSION" node "$BUNDLE/scripts/prepare-offline
 
 # ---- Ubuntu packages ----------------------------------------------------------------------------------------------
 BASE="bubblewrap python3.12 python3.12-venv apparmor util-linux curl ca-certificates sudo"
-SINGLE="postgresql nginx git $(polkit_pkg) redis-server"
+SINGLE="postgresql mysql-server nginx git $(polkit_pkg) redis-server"
 CLUSTER="slurmctld slurmd slurm-client munge nfs-kernel-server nfs-common"
 PKGS="$BASE $SINGLE"
 [ "$ROLE" = single ] || PKGS="$PKGS $CLUSTER"

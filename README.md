@@ -78,7 +78,7 @@ data/       runtime data in development (projects, jobs, workspaces; git-ignored
 ```bash
 # 1. Database
 createdb -E UTF8 -T template0 labx        # or: CREATE DATABASE labx ENCODING 'UTF8' TEMPLATE template0;
-#   or MySQL 8: CREATE DATABASE labx; and DB_TYPE=mysql, DB_PORT=3306 in backend/.env
+#   or MySQL 8: CREATE DATABASE labx; and DB_TYPE=mysql in backend/.env
 
 # 2. Workspace interpreter with the notebook kernel server (Python 3.12)
 python3.12 -m venv data/python
@@ -110,7 +110,7 @@ node scripts/smoke-test.mjs http://localhost:3000     # 44 checks: auth, files, 
 
 ## Offline installation
 
-**On Ubuntu 24.04**, one script installs everything, including PostgreSQL and nginx:
+**On Ubuntu 24.04**, one script installs everything, including the database (PostgreSQL, or MySQL with `--db mysql`) and nginx:
 
 ```bash
 git clone <your LabX repository> labx && cd labx
@@ -158,7 +158,7 @@ See [backend/.env.example](backend/.env.example). The most important settings:
 | Variable | Meaning |
 |---|---|
 | `PUBLIC_URL` | External origin, for example `https://labx.example.org` |
-| `DB_TYPE` | `postgres` (default) or `mysql` |
+| `DB_TYPE` | Which database to use: `postgres` (default) or `mysql` |
 | `DB_*` / `DATABASE_URL` | Database connection |
 | `DB_SYNC` | Auto-create and update the schema. Keep it on for the first start, then optionally turn it off |
 | `JWT_SECRET`, `COOKIE_SECURE` | Session signing; set `COOKIE_SECURE=true` behind HTTPS |

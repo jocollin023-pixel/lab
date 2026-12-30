@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install LabX on an Ubuntu cluster (24.04 LTS recommended) with no internet access:
-#   one CONTROL node  - web platform, PostgreSQL, nginx, Slurm controller, NFS server for DATA_DIR
+#   one CONTROL node  - web platform, database, nginx, Slurm controller, NFS server for DATA_DIR
 #   N COMPUTE nodes   - Slurm slurmd; run the users' batch jobs and notebook kernels in the bubblewrap sandbox
 #
 # Usage (as root, inside the unpacked bundle made by deploy/ubuntu/prepare-bundle.sh):
@@ -52,7 +52,7 @@ load_config() {
   PREFIX="${PREFIX:-/opt/labx}"; STORAGE="${STORAGE:-control}"; SLURM_MANAGED="${SLURM_MANAGED:-yes}"
   PARTITION="${PARTITION:-batch}"; CLUSTER_NAME="${CLUSTER_NAME:-labx}"; WRITE_HOSTS="${WRITE_HOSTS:-yes}"
   ADMIN_USER="${ADMIN_USER:-admin}"; ADMIN_EMAIL="${ADMIN_EMAIL:-admin@$DOMAIN}"
-  TLS_CERT="${TLS_CERT:-}"; TLS_KEY="${TLS_KEY:-}"; WITH_REDIS=""
+  TLS_CERT="${TLS_CERT:-}"; TLS_KEY="${TLS_KEY:-}"; WITH_REDIS=""; DB_TYPE="${DB_TYPE:-}"
   [ "$STORAGE" = external ] && [ -z "${NFS_SOURCE:-}" ] && die "STORAGE=external needs NFS_SOURCE=host:/export"
   [ -n "$(nodes)" ] || die "NODES lists no compute node"
 }

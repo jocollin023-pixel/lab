@@ -90,7 +90,7 @@ the Ubuntu codename; 22.04 gives `jammy`. The bundle contains:
 | `offline/node/` | Node.js 20 for Linux |
 | `offline/npm/` | every npm package of the API and the UI |
 | `offline/wheels/` | Python 3.12 wheels for the workspace interpreter |
-| `offline/debs/<codename>/` | PostgreSQL, nginx, bubblewrap, Python 3.12, git, polkit and Redis, with all their dependencies, as a local apt repository |
+| `offline/debs/<codename>/` | PostgreSQL, MySQL, nginx, bubblewrap, Python 3.12, git, polkit and Redis, with all their dependencies, as a local apt repository |
 
 Options, given as environment variables:
 
@@ -130,6 +130,7 @@ deploy/ubuntu/install-single-node.sh --domain labx.example.org \
 | `--admin-email ADDR` | `admin@<domain>` | First administrator's e-mail |
 | `--data-dir DIR` | `/srv/labx/data` | Projects, jobs and notebook data |
 | `--prefix DIR` | `/opt/labx` | Application directory |
+| `--db postgres\|mysql` | `postgres` | Database to set up on a new server. Later runs keep the one in `.env` (`DB_TYPE`) |
 | `--with-redis` | off | Also set up Redis. You need it only for an active/standby pair of API servers (DEPLOY.md §13) |
 | `--apt system` | offline | Install Ubuntu packages from the server's own apt sources, such as a local mirror, instead of the bundle |
 
@@ -143,7 +144,7 @@ The installer takes 5 to 15 minutes, most of it building the UI. It:
    Python from the wheels;
 4. writes `/opt/labx/backend/.env`: a random database password, a random first-administrator password,
    `PUBLIC_URL`, `DATA_DIR` and `COMPUTE_PROVIDER=local`;
-5. creates the PostgreSQL role and database `labx` (UTF-8);
+5. creates the user and database `labx` in PostgreSQL (or MySQL);
 6. sets up the **sandbox**:
    - Ubuntu 24.04 blocks the user namespaces that bubblewrap needs. The installer adds an AppArmor profile,
      `/etc/apparmor.d/labx-bwrap`, that allows them for `/usr/bin/bwrap` only;

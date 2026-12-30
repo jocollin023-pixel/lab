@@ -2,12 +2,13 @@
 #   cp deploy/ubuntu/cluster.conf.example deploy/ubuntu/cluster.conf
 # install-cluster.sh control copies it into the node kit, so the compute nodes get it automatically.
 
-# ---- control node: web platform, PostgreSQL, nginx, slurmctld, NFS server ------------------------------------
+# ---- control node: web platform, database, nginx, slurmctld, NFS server ------------------------------------
 CONTROL_HOST=labx-ctl            # short host name (hostname -s) of the control node
 CONTROL_ADDR=10.0.0.10           # its address on the cluster network
 DOMAIN=labx.example.org          # name users type in the browser (resolves to the control node)
 TLS_CERT=                        # optional PEM files on the control node for HTTPS
 TLS_KEY=
+DB_TYPE=postgres                    # database on the control node: postgres | mysql (fixed after the first install)
 ADMIN_USER=admin
 ADMIN_EMAIL=
 

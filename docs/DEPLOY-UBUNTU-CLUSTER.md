@@ -132,6 +132,7 @@ nano deploy/ubuntu/cluster.conf
 | `DOMAIN` | `labx.example.org` | Name users type in the browser |
 | `TLS_CERT`, `TLS_KEY` | | Optional PEM files on the control node, for HTTPS |
 | `ADMIN_USER`, `ADMIN_EMAIL` | `admin` | First administrator |
+| `DB_TYPE` | `postgres` | Database on the control node: `postgres` or `mysql` |
 | `CLUSTER_NETWORK` | `10.0.0.0/24` | Network allowed to mount `DATA_DIR` and to reach Slurm and the kernel ports |
 | `WRITE_HOSTS` | `yes` | Add all nodes to `/etc/hosts` on every node. Use `no` if DNS already resolves them |
 | `DATA_DIR` | `/srv/labx/data` | Shared data directory, at the same path on every node |

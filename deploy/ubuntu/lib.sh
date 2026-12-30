@@ -203,6 +203,23 @@ ensure_database() {
   fi
 }
 
+# ---- MySQL --------------------------------------------------------------------------------------------------------
+# ensure_mysql_database PASSWORD: creates (or re-passwords) user labx and database labx
+ensure_mysql_database() {
+  local pw="$1" host
+  systemctl enable -q --now mysql
+  for _ in $(seq 1 30); do mysql -e 'select 1' >/dev/null 2>&1 && break; sleep 1; done
+  {
+    echo "CREATE DATABASE IF NOT EXISTS labx CHARACTER SET utf8mb4;"
+    # a connection to 127.0.0.1 only counts as 'localhost' when name resolution is on
+    for host in localhost 127.0.0.1 ::1; do
+      echo "CREATE USER IF NOT EXISTS 'labx'@'$host' IDENTIFIED BY '$pw';"
+      echo "ALTER USER 'labx'@'$host' IDENTIFIED BY '$pw';"
+      echo "GRANT ALL PRIVILEGES ON labx.* TO 'labx'@'$host';"
+    done
+  } | mysql || die "could not create the MySQL user and database labx (root must be able to run 'mysql' without a password)"
+}
+
 # ---- LabX services --------------------------------------------------------------------------------------------------
 start_labx() {
   systemctl daemon-reload
