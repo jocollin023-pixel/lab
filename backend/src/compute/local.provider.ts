@@ -126,6 +126,7 @@ export class LocalProvider implements ComputeProvider {
     const argv = this.limitArgv([config.compute.python, ...runnerArgs], spec, `labx-job-${spec.jobId}`, {
       rw: [spec.jobDir],
       ro: [RUNNER],
+      outlivesApi: true,
     });
     const child = spawn(argv[0], argv.slice(1), {
       cwd: spec.projectDir,
@@ -216,6 +217,7 @@ export class LocalProvider implements ComputeProvider {
     const port = await this.freePort();
     const argv = this.limitArgv([bin, ...jupyterArgs(spec, '127.0.0.1', port)], spec, `labx-ws-${spec.workspaceId}`, {
       rw: [spec.workspaceDir],
+      outlivesApi: true,
     });
     const logFd = fs.openSync(path.join(spec.workspaceDir, 'jupyter.log'), 'w');
     const child = spawn(argv[0], argv.slice(1), {

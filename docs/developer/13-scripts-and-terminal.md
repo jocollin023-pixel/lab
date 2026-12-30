@@ -69,7 +69,7 @@ Browser (xterm.js) ↔ socket.io /terminal ↔ node-pty ↔ bash in the sandbox
 6. **End.** The exit code is sent, and the run is forgotten after 10 minutes. A timer stops runs that exceed the user's time limit.
 
 **Stopping** ends the whole process *group*, not only Python, so that programs started by the script end too. For this the process
-is started with `detached: true`, which makes it the leader of a new group.
+is started with `detached: true`, which makes it the leader of a new group. In the sandbox, a script also ends together with everything it left in the background.
 
 ### Terminal
 
@@ -103,7 +103,7 @@ socket.on('input', (data) => pty.write(data));
   unusable. The consequence: they consume the API host's CPU and memory.
 - **Runs are not counted by the reservation** described in [chapter 18](18-resource-grades-and-gpus.md). They are limited to three per user and
   each gets the user's per-process limits, but no GPU.
-- **Not stored in the database.** A restart of the API loses the connection to running scripts.
+- **Not stored in the database.** A restart of the API loses the connection to running scripts. In the sandbox they end with it.
 - **Output is decoded per chunk.** A character of several bytes that is split between two chunks appears broken. Node's
   `StringDecoder` would solve this.
 

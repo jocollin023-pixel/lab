@@ -493,7 +493,7 @@ To restore:
 3. Check that `DB_SYNC=true` so new columns and tables are created, then run
    `systemctl start labx-api labx-web`.
 
-Running jobs survive the API restart. Notebook users may need to reconnect their kernel.
+Running jobs and kernel servers survive the API restart; interactive scripts and terminals end. Notebook users may need to reconnect their kernel.
 
 ## 18. Security checklist
 

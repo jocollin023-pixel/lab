@@ -87,8 +87,13 @@ check('run output + stdin', snap.exitCode === 0 && out.includes('got labx'), JSO
 
 // batch job
 // A program that writes a new number five times a second: it runs as long as the number changes
-const BEAT = "import time; [(open('beat.txt', 'w').write(str(time.time())), time.sleep(0.2)) for i in range(300)]";
+const BEAT = "import time; f = open('beat.txt', 'w'); [(f.seek(0), f.write(str(time.time())), f.flush(), time.sleep(0.2)) for i in range(300)]";
 const readBeat = async () => (await alice('GET', `/projects/${pid}/files/content?path=beat.txt`)).data.content;
+/** The program really runs: without this, one that never started would look like one that was stopped */
+async function beatStarted() {
+  for (let i = 0; i < 60; i++) { if (await readBeat()) return true; await sleep(250); }
+  return false;
+}
 async function beatStopped() {
   const before = await readBeat();
   await sleep(1000);
@@ -107,7 +112,7 @@ check('job logs', r.data.content?.includes('final x='), JSON.stringify(r.data));
 check('job outputs listed', job.outputs?.some((o) => o.path === 'result.txt'), JSON.stringify(job.outputs));
 r = await alice('POST', '/jobs', { projectId: pid, kind: 'shell', command: `python -c "${BEAT}"`, timeLimitMin: 5 });
 const longJob = r.data.id;
-await sleep(1500);
+check('long job runs', await beatStarted());
 r = await alice('POST', `/jobs/${longJob}/cancel`);
 check('cancel job', r.status === 200, JSON.stringify(r.data));
 check('cancelled job really stopped', await beatStopped());
@@ -115,10 +120,23 @@ check('cancelled job really stopped', await beatStopped());
 // stopping an interactive script
 await alice('PUT', `/projects/${pid}/files/content`, { path: 'beat.py', content: BEAT });
 r = await alice('POST', `/projects/${pid}/runs`, { path: 'beat.py' });
-await sleep(1500);
+check('long script runs', await beatStarted());
 await alice('DELETE', `/projects/${pid}/runs/${r.data.id}`);
 await sleep(4000); // time to end by itself before it is killed
 check('stopped script really stopped', await beatStopped());
+
+// what a program leaves running in the background must end with it (only a sandbox can guarantee that)
+if ((await admin('GET', '/admin/settings')).data.sandbox === 'bwrap') {
+  r = await alice('POST', '/jobs', { projectId: pid, kind: 'shell', command: 'setsid python beat.py > /dev/null 2>&1 & sleep 5', timeLimitMin: 5 });
+  await beatStarted();
+  for (let i = 0; i < 40; i++) { await sleep(500); job = (await alice('GET', `/jobs/${r.data.id}`)).data; if (!['queued', 'running'].includes(job.status)) break; }
+  check('job leaves nothing running', job.status === 'completed' && await beatStopped(), JSON.stringify(job));
+  await alice('PUT', `/projects/${pid}/files/content`, { path: 'spawn.py', content: "import subprocess, sys, time\nsubprocess.Popen([sys.executable, 'beat.py'], start_new_session=True)\ntime.sleep(5)\n" });
+  await alice('POST', `/projects/${pid}/runs`, { path: 'spawn.py' });
+  await beatStarted();
+  await sleep(6000);
+  check('script leaves nothing running', await beatStopped());
+}
 
 // sharing
 r = await bob('GET', `/projects/${pid}`);

@@ -7,11 +7,11 @@ import * as path from 'path';
  *
  * Inside the sandbox a program has its own PID namespace and its own session:
  *
- *   bwrap (the PID we started) → bwrap (PID 1 of the sandbox) → the program → its children
+ *   [supervisor →] bwrap → bwrap (PID 1 of the sandbox) → the program → its children
  *
- * So a PID the program reports about itself means nothing here, a signal to the process group we started reaches
- * only the outer bwrap, and killing that one leaves the program running. On Linux the processes are therefore found
- * through /proc, which shows the processes of every sandbox under their real PIDs.
+ * So a PID the program reports about itself means nothing here, and a signal to the process group we started reaches
+ * only the outer processes, which would end the program without time to clean up. On Linux the processes are
+ * therefore found through /proc, which shows the processes of every sandbox under their real PIDs.
  */
 
 const isWin = process.platform === 'win32';
@@ -146,8 +146,10 @@ export async function stopTree(pid: number, graceMs = 3000): Promise<boolean> {
   }
 
   const tree = processTree(pid);
-  // the program itself; bwrap would not pass the signal on
-  const program = tree.find((p) => path.basename(p.name) !== 'bwrap');
+  const isBox = (p: Proc) => path.basename(p.name) === 'bwrap';
+  const boxes = new Set(tree.filter(isBox).map((p) => p.pid));
+  // the program itself: the first process inside the sandbox, or without one the process we started
+  const program = tree.find((p) => !isBox(p) && (!boxes.size || boxes.has(p.ppid)));
 
   if (program) {
     // with its group, which is never ours: everything is started detached or in a session of its own

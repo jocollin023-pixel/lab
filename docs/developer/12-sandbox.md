@@ -79,6 +79,7 @@ bwrap --ro-bind /usr /usr                 # system programs, read-only
       --bind /data/projects/A /data/projects/A
       --unshare-pid --unshare-ipc --unshare-uts --hostname labx
       --new-session                       # cannot type into someone else's terminal
+      --die-with-parent                   # leaves nothing running in the background
       -- python main.py
 ```
 
@@ -153,18 +154,26 @@ bubblewrap fits because interactive runs should start at once, installation work
 
 ```
 process number      on the host      in the sandbox
-bwrap                   4100              –           the process LabX started
-└─ bwrap                4101              1           a new session begins here
-   └─ job runner        4102              2           writes "my number is 2"
-      └─ train.py       4103              3
+supervisor (sh)         4099              –           the process LabX started
+└─ bwrap                4100              –           waits for the program
+   └─ bwrap             4101              1           a new session begins here
+      └─ job runner     4102              2           writes "my number is 2"
+         └─ train.py    4103              3
 ```
 
 - The runner reports the number 2, which belongs to a different process on the host.
-- A signal to the group LabX started reaches only 4100. If that one dies, the rest **keeps running**.
+- A signal to the group LabX started reaches only 4099 and 4100, not the program.
 
 An earlier version of LabX made both mistakes, so cancelled jobs could go on while their resources were already given to others. Every part
 was correct alone; the combination was not. [processes.ts](../../backend/src/compute/processes.ts) now finds the real processes through
 `/proc`, asks the program to end, and kills whatever is left after a few seconds.
+
+**What a program leaves behind.** A program can start another one in the background and then end. 4100 ends with the program, but 4101 stays as
+long as anything in the sandbox runs: without a time limit and without counting towards anyone's grade. The option `--die-with-parent` closes
+this gap. If 4100 ends, 4101 is killed, and with it everything inside.
+
+The option also ends 4100 when *its* parent ends. For scripts and terminals that is right: nobody could see or stop them after a restart of the
+API. Jobs and kernel servers must survive a restart, so they get a **supervisor** as parent: a shell that only waits. It is not tied to the API.
 
 ## Scaling up
 

@@ -28,8 +28,10 @@ export interface SandboxOptions {
   rw?: string[];
   /** extra read-only files or directories (the job runner script) */
   ro?: string[];
-  /** interactive terminal: the shell dies with its connection */
+  /** interactive terminal: the shell keeps its terminal for job control */
   interactive?: boolean;
+  /** batch jobs and kernel servers: they go on when the API restarts. Anything else ends with the API */
+  outlivesApi?: boolean;
   /** device files to expose (the GPUs given to this process) */
   devices?: string[];
 }
@@ -233,18 +235,27 @@ function boxArgs(o: SandboxOptions, remote = false): string[] {
     '--hostname',
     'labx',
   );
-  // An interactive shell keeps its (dedicated) terminal for job control and dies with its connection;
-  // anything else gets a new session, so it cannot inject input into a terminal it inherited (TIOCSTI)
-  box.push(o.interactive ? '--die-with-parent' : '--new-session');
+
+  // An interactive shell keeps its (dedicated) terminal for job control; anything else gets a new session, so it
+  // cannot inject input into a terminal it inherited (TIOCSTI)
+  if (!o.interactive) box.push('--new-session');
+
+  // When the program ends, bwrap ends too, but the sandbox would live on while anything in it runs, unseen and
+  // without a time limit. This option ends the sandbox with bwrap, and bwrap with the process that started it.
+  // On a Slurm node, Slurm cleans up after the job.
+  if (!remote) box.push('--die-with-parent');
 
   return box;
 }
+
+/** Runs a command and waits for it. As bwrap's parent it keeps the sandbox alive when the API ends */
+const SUPERVISOR = ['/bin/sh', '-c', '"$@"; exit $?', 'labx-supervisor'];
 
 /** Prefix argv so it runs isolated. Without a sandbox it is returned unchanged. */
 export function sandboxArgv(argv: string[], o: SandboxOptions): string[] {
   if (sandboxMode() !== 'bwrap') return argv;
 
-  return [bwrapPath, ...boxArgs(o), '--', ...argv];
+  return [...(o.outlivesApi ? SUPERVISOR : []), bwrapPath, ...boxArgs(o), '--', ...argv];
 }
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
