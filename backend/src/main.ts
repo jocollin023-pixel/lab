@@ -35,7 +35,7 @@ async function main() {
   });
 
   app.useWebSocketAdapter(new LabXIoAdapter(app));
-  app.set('trust proxy', 'loopback');
+  app.set('trust proxy', config.trustProxy);
   app.disable('x-powered-by');
   // Jupyter proxy must see the raw request body, so it is mounted before body parsers
   mountJupyterProxy(app);

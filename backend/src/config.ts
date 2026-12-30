@@ -44,6 +44,8 @@ const dbType = databaseType();
 export const config = {
   port: num('PORT', 4000),
   host: env('HOST', '127.0.0.1'),
+  /** Proxies whose X-Forwarded-For is believed: addresses or networks, separated by commas */
+  trustProxy: env('TRUST_PROXY') || 'loopback',
   /** Public origin of the platform (used in links and pip configuration) */
   publicUrl: env('PUBLIC_URL', 'http://localhost:3000'),
   db: {

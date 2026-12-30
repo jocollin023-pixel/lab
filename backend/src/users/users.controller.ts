@@ -31,8 +31,12 @@ import { config } from '../config';
 import { AuditService, SettingsService } from '../core/core.services';
 import { Notification, Project, User, UserSetting } from '../entities';
 
+/**
+ * The visitor's address. Express reads X-Forwarded-For from the right and stops at the first address that is not a
+ * trusted proxy (TRUST_PROXY); entries further left were sent by the visitor and can be invented.
+ */
 export function clientIp(req: Request) {
-  return (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+  return req.ip || '';
 }
 
 export function publicUser(user: User) {

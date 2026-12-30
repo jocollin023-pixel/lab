@@ -160,6 +160,15 @@ r = await admin('GET', '/admin/monitoring');
 check('monitoring', r.data.nodes?.length >= 1, JSON.stringify(r.data).slice(0, 200));
 r = await admin('GET', '/admin/audit');
 check('audit log', r.data.total > 0);
+// proxies append the real address, so the first one here is an invention that must not count
+await fetch(BASE + '/auth/login', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.9, 198.51.100.7' },
+  body: JSON.stringify({ username: 'forged' + sfx, password: 'wrong' }),
+});
+await sleep(300);
+r = await admin('GET', '/admin/audit?action=login_failed');
+const forged = r.data.items?.find((entry) => entry.target === 'forged' + sfx);
+check('forged client address ignored', forged && forged.ip !== '203.0.113.9', JSON.stringify(forged));
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

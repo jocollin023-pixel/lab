@@ -109,9 +109,20 @@ what happens to a modified token.
 **Known gaps**, useful for discussion:
 
 - Changing a password does not end other sessions, because old tokens stay valid.
-- `clientIp()` trusts the first address in `X-Forwarded-For`. nginx *appends* the real address to whatever the client sent, so a
-  client can invent addresses and avoid the login rate limit. Using the last entry, or `X-Real-IP`, would close this.
+- Login attempts are limited per address, not per account. An attacker with many addresses gets the limit many times. Programs
+  that run on the server itself can also reach the API directly and invent an address.
 - The API falls back to a fixed default secret if `JWT_SECRET` is missing. Production must always set it; the install scripts do.
+
+**Whose address is it?** nginx *appends* the visitor's address to the `X-Forwarded-For` header, after whatever the visitor sent:
+
+```
+X-Forwarded-For: 203.0.113.9, 198.51.100.7
+                 invented     added by nginx: the real one
+```
+
+Only entries added by your own proxies can be believed, so the list must be read from the right. `clientIp()` uses Express's `req.ip`,
+which does this and skips the proxies in `TRUST_PROXY`. An earlier version took the first entry, so a new invented address with every
+request avoided the login limit.
 
 ## Scaling up
 
@@ -129,7 +140,7 @@ what happens to a modified token.
 1. Copy your cookie into a JWT decoder that works offline, or decode the middle part with
    `Buffer.from(part, 'base64url')`. What is in it, and what should never be?
 2. Implement `tokenVersion` and a "log out all devices" button.
-3. Fix `clientIp()` and write a test that sends a forged `X-Forwarded-For` header.
+3. Go back to the first entry of `X-Forwarded-For` in a development copy. Write a script that then guesses passwords without being stopped.
 4. Rate-limit by username as well as by address. Which attack does that stop, and which new problem can it create?
 
 **Check yourself:** why is the role read from the database although it is in the token? Why is the guard global?

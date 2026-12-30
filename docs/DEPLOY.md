@@ -211,6 +211,7 @@ Edit `/opt/labx/backend/.env`. Real environment variables override the file.
 | Variable | Meaning |
 |---|---|
 | `PORT`, `HOST` | API listen address (default `127.0.0.1:4000`). Keep it on localhost behind nginx |
+| `TRUST_PROXY` | Proxies that may report the visitor's address, separated by commas (default `loopback`: nginx on the same host). Add every other proxy, e.g. `loopback,10.0.0.5`. Otherwise all visitors share one login limit and one address in the audit log. Never list networks your users are in |
 | `JWT_TTL` | Session lifetime (default `7d`) |
 | `REDIS_URL` | `redis://:password@127.0.0.1:6379`. Optional event relay between API processes (§13) |
 | `HUB_URL`, `HUB_PUBLIC_URL`, `HUB_SERVICE_TOKEN`, `HUB_PYTHON_REPO` | py-node-hub integration (§14) |
@@ -428,7 +429,8 @@ active/standby pair:
 - `REDIS_URL=redis://:password@redis-host:6379` on every instance;
 - give Redis a password (`requirepass`) and bind it to an internal interface;
 - `DATA_DIR` and PostgreSQL must be shared;
-- send all traffic to one instance at a time. Use an nginx `upstream` with the second server marked `backup`.
+- send all traffic to one instance at a time. Use an nginx `upstream` with the second server marked `backup`;
+- when nginx runs on another host than an instance, add its address to `TRUST_PROXY` there (§6).
 
 ## 14. Private package registry
 

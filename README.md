@@ -105,7 +105,7 @@ the schema automatically.
 API end-to-end test (needs a running backend and the admin account):
 
 ```bash
-node scripts/smoke-test.mjs http://localhost:3000     # 48 checks: auth, files, git, PRs, runs, jobs, sharing, forum, admin
+node scripts/smoke-test.mjs http://localhost:3000     # 49 checks: auth, files, git, PRs, runs, jobs, sharing, forum, admin
 ```
 
 ## Offline installation
@@ -226,7 +226,7 @@ the partition.
 ## Scope and limits
 
 The following are tested:
-- the API, with 48 end-to-end checks;
+- the API, with 49 end-to-end checks;
 - WebSocket run streaming;
 - the terminal: refused without isolation unless allowed, no platform secrets in its environment;
 - user-code isolation: the bubblewrap command line (simulated Linux), symbolic-link escapes, `file://` imports and
