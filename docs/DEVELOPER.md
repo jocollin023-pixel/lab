@@ -1,7 +1,8 @@
 # LabX developer guide
 
 This guide is for people who change LabX's code. To install LabX on a server, see [DEPLOY.md](DEPLOY.md).
-New to Next.js or NestJS? Start with the step-by-step course [LEARN-NEXT-NEST.md](LEARN-NEXT-NEST.md).
+The [developer handbook](developer/README.md) explains every feature with its concepts, diagrams and exercises, and has
+material for teaching. New to Next.js or NestJS? Start with the step-by-step course [LEARN-NEXT-NEST.md](LEARN-NEXT-NEST.md).
 
 Contents:
 

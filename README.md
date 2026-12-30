@@ -14,7 +14,7 @@ dark and light themes, and English or Russian; only an administrator can change 
 **Guides:** [docs/DEPLOY.md](docs/DEPLOY.md) (offline installation, nginx, sandbox, limits, GPUs, Slurm, backups,
 upgrades, troubleshooting) · Ubuntu install scripts: [single server](docs/DEPLOY-UBUNTU-SINGLE.md),
 [cluster with Slurm](docs/DEPLOY-UBUNTU-CLUSTER.md) · [docs/LEARN-NEXT-NEST.md](docs/LEARN-NEXT-NEST.md) (learn Next.js and NestJS with this project, step by step) · [docs/DEVELOPER.md](docs/DEVELOPER.md) (architecture, code layout, conventions,
-testing, recipes) · [docs/NOTEBOOK-GIT.md](docs/NOTEBOOK-GIT.md) (how notebook outputs are kept out of git).
+testing, recipes) · [docs/developer/](docs/developer/README.md) (handbook: every feature explained, with labs and a teaching guide) · [docs/NOTEBOOK-GIT.md](docs/NOTEBOOK-GIT.md) (how notebook outputs are kept out of git).
 
 ```
 browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend  (NestJS, :4000) ─┬─ PostgreSQL
@@ -29,7 +29,7 @@ browser ──► nginx :80 ─┬─ /api, /socket.io, /jupyter ─► backend 
 | Area | What is there |
 |---|---|
 | Dashboard | Recent projects, running jobs/workspaces, invitations, starred projects, forum activity, quota usage |
-| Projects | Templates (basic / data-science / simulation / empty), public/internal/private visibility, stars, activity feed, import from a Git URL, fork (with full history) |
+| Projects | Templates (basic / data-science / simulation / empty), public/private visibility, stars, activity feed, import from a Git URL, fork (with full history) |
 | Roles | owner · admin · editor · viewer · guest, with a per-member "can execute" flag. Invitations by user or by link, ownership transfer |
 | Editor | File tree (upload, rename, copy, archive download), CodeMirror editor, line comments, file history |
 | Real-time collaboration | Python and other text files and notebooks are shared live documents (Yjs CRDT): everyone with the file open sees edits, cursors and names as they happen; notebook outputs appear for everyone while a cell runs, with name tags on the cell each person is in. The server saves automatically; changes from git, the terminal or uploads flow into open editors. Viewers watch read-only; undo only reverts your own changes; offline edits merge on reconnect. Each notebook has **one shared kernel**: it runs in the kernel server of whoever starts it first (under that person's resource limits), and everyone with execute permission runs cells in it, so variables, imports and execution counts are common. Starting, switching, restarting or stopping it affects everyone, and the toolbar shows whose server hosts it |
